@@ -1,758 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 
 // ============================================================================
-// 1. ИНТЕРАКТИВНЫЙ ТОПОГРАФИЧЕСКИЙ ФОН (WebGL + 2D Canvas Fallback)
-// ============================================================================
-const CELL = 10;
-const RELAX = 2;
-const MIN_FRAME = 10;
-const FEATURE = 280;
-const RANGE = 0.95;
-const HILL_RADIUS = 90;
-const RIPPLE_WIDTH = 60;
-
-const PERMUTATION = (() => {
-  const table = Array.from({ length: 256 }, (_, i) => i);
-  let seed = 1013;
-  for (let i = 255; i > 0; i--) {
-    seed = (seed * 16807) % 2147483647;
-    const j = seed % (i + 1);
-    [table[i], table[j]] = [table[j], table[i]];
-  }
-  return Uint8Array.from([...table, ...table]);
-})();
-
-function fade(t) {
-  return t * t * t * (t * (t * 6 - 15) + 10);
-}
-
-function lerp(a, b, t) {
-  return a + (b - a) * t;
-}
-
-function grad(hash, x, y, z) {
-  const h = hash & 15;
-  const u = h < 8 ? x : y;
-  const v = h < 4 ? y : h === 12 || h === 14 ? x : z;
-  return ((h & 1) === 0 ? u : -u) + ((h & 2) === 0 ? v : -v);
-}
-
-function noise3D(x, y, z) {
-  const p = PERMUTATION;
-  const X = Math.floor(x) & 255;
-  const Y = Math.floor(y) & 255;
-  const Z = Math.floor(z) & 255;
-  x -= Math.floor(x);
-  y -= Math.floor(y);
-  z -= Math.floor(z);
-  const u = fade(x);
-  const v = fade(y);
-  const w = fade(z);
-  const A = p[X] + Y;
-  const AA = p[A] + Z;
-  const AB = p[A + 1] + Z;
-  const B = p[X + 1] + Y;
-  const BA = p[B] + Z;
-  const BB = p[B + 1] + Z;
-  return lerp(
-    lerp(
-      lerp(grad(p[AA], x, y, z), grad(p[BA], x - 1, y, z), u),
-      lerp(grad(p[AB], x, y - 1, z), grad(p[BB], x - 1, y - 1, z), u),
-      v
-    ),
-    lerp(
-      lerp(grad(p[AA + 1], x, y, z - 1), grad(p[BA + 1], x - 1, y, z - 1), u),
-      lerp(grad(p[AB + 1], x, y - 1, z - 1), grad(p[BB + 1], x - 1, y - 1, z - 1), u),
-      v
-    ),
-    w
-  );
-}
-
-function createContours(edges) {
-  return {
-    segments: new Float64Array(0),
-    count: 0,
-    used: new Uint8Array(0),
-    first: new Int32Array(edges).fill(-1),
-    second: new Int32Array(edges).fill(-1),
-    points: new Float64Array(0),
-    scratch: new Float64Array(0)
-  };
-}
-
-function addSegment(c, edgeA, xA, yA, edgeB, xB, yB) {
-  if ((c.count + 1) * 6 > c.segments.length) {
-    const capacity = Math.max(256, c.count * 2);
-    const segments = new Float64Array(capacity * 6);
-    segments.set(c.segments);
-    c.segments = segments;
-    c.used = new Uint8Array(capacity);
-    c.points = new Float64Array(capacity * 4 + 16);
-    c.scratch = new Float64Array(capacity * 4 + 16);
-  }
-  const o = c.count * 6;
-  const s = c.segments;
-  s[o] = edgeA;
-  s[o + 1] = xA;
-  s[o + 2] = yA;
-  s[o + 3] = edgeB;
-  s[o + 4] = xB;
-  s[o + 5] = yB;
-  c.count++;
-}
-
-function linkEdge(c, edge, segment) {
-  if (c.first[edge] < 0) c.first[edge] = segment;
-  else c.second[edge] = segment;
-}
-
-function neighbourEdge(c, edge, segment) {
-  const a = c.first[edge];
-  const next = a === segment ? c.second[edge] : a;
-  return next >= 0 && !c.used[next] ? next : -1;
-}
-
-function relaxPts(pts, start, n, closed, scratch) {
-  for (let pass = 0; pass < RELAX; pass++) {
-    scratch.set(pts.subarray(start, start + n * 2));
-    for (let i = closed ? 0 : 1; i < (closed ? n : n - 1); i++) {
-      const a = ((i - 1 + n) % n) * 2;
-      const b = ((i + 1) % n) * 2;
-      pts[start + i * 2] = (scratch[a] + 2 * scratch[i * 2] + scratch[b]) / 4;
-      pts[start + i * 2 + 1] = (scratch[a + 1] + 2 * scratch[i * 2 + 1] + scratch[b + 1]) / 4;
-    }
-  }
-}
-
-function atPt(pts, start, n, i) {
-  return start + ((i + n) % n) * 2;
-}
-
-function smoothPath(path, pts, start, end, closed, scratch) {
-  const n = (end - start) / 2;
-  if (n < 2) return;
-  if (n > 3) relaxPts(pts, start, n, closed, scratch);
-  if (closed && n > 2) {
-    const last = atPt(pts, start, n, -1);
-    path.moveTo((pts[last] + pts[start]) / 2, (pts[last + 1] + pts[start + 1]) / 2);
-    for (let i = 0; i < n; i++) {
-      const p = atPt(pts, start, n, i);
-      const q = atPt(pts, start, n, i + 1);
-      path.quadraticCurveTo(
-        pts[p],
-        pts[p + 1],
-        (pts[p] + pts[q]) / 2,
-        (pts[p + 1] + pts[q + 1]) / 2
-      );
-    }
-    return;
-  }
-  path.moveTo(pts[start], pts[start + 1]);
-  for (let i = 1; i < n - 1; i++) {
-    const p = start + i * 2;
-    path.quadraticCurveTo(
-      pts[p],
-      pts[p + 1],
-      (pts[p] + pts[p + 2]) / 2,
-      (pts[p + 1] + pts[p + 3]) / 2
-    );
-  }
-  path.lineTo(pts[end - 2], pts[end - 1]);
-}
-
-function traceLevel(path, c) {
-  const s = c.segments;
-  const pts = c.points;
-  for (let i = 0; i < c.count; i++) {
-    c.used[i] = 0;
-    linkEdge(c, s[i * 6], i);
-    linkEdge(c, s[i * 6 + 3], i);
-  }
-  const middle = (pts.length >> 2) << 1;
-  for (let start = 0; start < c.count; start++) {
-    if (c.used[start]) continue;
-    c.used[start] = 1;
-    const o = start * 6;
-    let head = middle;
-    let tail = middle;
-    pts[tail++] = s[o + 1];
-    pts[tail++] = s[o + 2];
-    pts[tail++] = s[o + 4];
-    pts[tail++] = s[o + 5];
-    let current = start;
-    let edge = s[o + 3];
-    for (;;) {
-      const next = neighbourEdge(c, edge, current);
-      if (next < 0) break;
-      c.used[next] = 1;
-      const n = next * 6;
-      const far = s[n] === edge ? 3 : 0;
-      pts[tail++] = s[n + far + 1];
-      pts[tail++] = s[n + far + 2];
-      edge = s[n + far];
-      current = next;
-    }
-    const closed = edge === s[o] && tail - head > 6;
-    if (closed) tail -= 2;
-    else {
-      current = start;
-      edge = s[o];
-      for (;;) {
-        const next = neighbourEdge(c, edge, current);
-        if (next < 0) break;
-        c.used[next] = 1;
-        const n = next * 6;
-        const far = s[n] === edge ? 3 : 0;
-        pts[--head] = s[n + far + 2];
-        pts[--head] = s[n + far + 1];
-        edge = s[n + far];
-        current = next;
-      }
-    }
-    smoothPath(path, pts, head, tail, closed, c.scratch);
-  }
-  for (let i = 0; i < c.count; i++) {
-    const from = s[i * 6];
-    const to = s[i * 6 + 3];
-    c.first[from] = c.second[from] = -1;
-    c.first[to] = c.second[to] = -1;
-  }
-  c.count = 0;
-}
-
-const VERTEX_SHADER = `
-attribute vec2 position;
-void main() {
-  gl_Position = vec4(position, 0.0, 1.0);
-}
-`;
-
-const FRAGMENT_SHADER = `
-#extension GL_OES_standard_derivatives : enable
-precision highp float;
-uniform sampler2D permutation;
-uniform vec2 size;
-uniform float dpr;
-uniform float feature;
-uniform float z;
-uniform float step;
-uniform float range;
-uniform float amount;
-uniform float lift;
-uniform float hillRadius;
-uniform vec2 hill;
-uniform vec4 ripples[4];
-uniform float reach;
-uniform float rippleWidth;
-uniform vec3 color;
-
-float perm(float i) {
-  return floor(texture2D(permutation, vec2((mod(i, 256.0) + 0.5) / 256.0, 0.5)).r * 255.0 + 0.5);
-}
-
-float fade(float t) {
-  return t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
-}
-
-float grad(float hash, float x, float y, float z) {
-  float h = mod(hash, 16.0);
-  float u = h < 8.0 ? x : y;
-  float v = h < 4.0 ? y : (h == 12.0 || h == 14.0 ? x : z);
-  return (mod(h, 2.0) == 0.0 ? u : -u) + (mod(floor(h / 2.0), 2.0) == 0.0 ? v : -v);
-}
-
-float noise(vec3 p) {
-  vec3 cell = mod(floor(p), 256.0);
-  vec3 f = p - floor(p);
-  float u = fade(f.x);
-  float v = fade(f.y);
-  float w = fade(f.z);
-  float A = perm(cell.x) + cell.y;
-  float AA = perm(A) + cell.z;
-  float AB = perm(A + 1.0) + cell.z;
-  float B = perm(cell.x + 1.0) + cell.y;
-  float BA = perm(B) + cell.z;
-  float BB = perm(B + 1.0) + cell.z;
-  return mix(
-    mix(
-      mix(grad(perm(AA), f.x, f.y, f.z), grad(perm(BA), f.x - 1.0, f.y, f.z), u),
-      mix(grad(perm(AB), f.x, f.y - 1.0, f.z), grad(perm(BB), f.x - 1.0, f.y - 1.0, f.z), u),
-      v
-    ),
-    mix(
-      mix(grad(perm(AA + 1.0), f.x, f.y, f.z - 1.0), grad(perm(BA + 1.0), f.x - 1.0, f.y, f.z - 1.0), u),
-      mix(grad(perm(AB + 1.0), f.x, f.y - 1.0, f.z - 1.0), grad(perm(BB + 1.0), f.x - 1.0, f.y - 1.0, f.z - 1.0), u),
-      v
-    ),
-    w
-  );
-}
-
-void main() {
-  vec2 point = vec2(gl_FragCoord.x, size.y - gl_FragCoord.y) / dpr;
-  vec2 n = point / feature;
-  float value = noise(vec3(n, z)) * 1.1 + noise(vec3(n * 2.1, z * 1.7)) * 0.45;
-  if (lift > 0.0) value += lift * exp(-length(point - hill) / hillRadius);
-  for (int i = 0; i < 4; i++) {
-    vec4 ripple = ripples[i];
-    if (ripple.w > 0.5) {
-      float d = length(point - ripple.xy) - ripple.z * reach;
-      value += 0.9 * (1.0 - ripple.z) * cos(d / rippleWidth * 1.8) * exp(-(d * d) / (2.0 * rippleWidth * rippleWidth));
-    }
-  }
-  value *= amount;
-  float level = (value + range) / step;
-  float nearest = floor(level + 0.5);
-  float slope = length(vec2(dFdx(level), dFdy(level)));
-  float pixels = abs(level - nearest) / max(slope, 1e-6);
-  bool major = mod(nearest, 5.0) == 0.0;
-  float width = (major ? 1.5 : 1.0) * dpr;
-  float alpha = slope > 1e-6 ? clamp(width * 0.5 + 0.5 - pixels, 0.0, 1.0) * (major ? 0.85 : 0.4) : 0.0;
-  gl_FragColor = vec4(color * alpha, alpha);
-}
-`;
-
-function compileShader(gl, type, source) {
-  const shader = gl.createShader(type);
-  if (!shader) return null;
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  return gl.getShaderParameter(shader, gl.COMPILE_STATUS) ? shader : null;
-}
-
-function createGlRenderer(gl) {
-  if (!gl.getExtension('OES_standard_derivatives')) return null;
-  const vertex = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER);
-  const fragment = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER);
-  const program = gl.createProgram();
-  if (!vertex || !fragment || !program) return null;
-  gl.attachShader(program, vertex);
-  gl.attachShader(program, fragment);
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
-  gl.useProgram(program);
-
-  const buffer = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-  const position = gl.getAttribLocation(program, 'position');
-  gl.enableVertexAttribArray(position);
-  gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
-
-  const texture = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, texture);
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-  gl.texImage2D(
-    gl.TEXTURE_2D,
-    0,
-    gl.LUMINANCE,
-    256,
-    1,
-    0,
-    gl.LUMINANCE,
-    gl.UNSIGNED_BYTE,
-    PERMUTATION.subarray(0, 256)
-  );
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-
-  const at = (name) => gl.getUniformLocation(program, name);
-  const uniforms = {
-    permutation: at('permutation'),
-    size: at('size'),
-    dpr: at('dpr'),
-    feature: at('feature'),
-    z: at('z'),
-    step: at('step'),
-    range: at('range'),
-    amount: at('amount'),
-    lift: at('lift'),
-    hillRadius: at('hillRadius'),
-    hill: at('hill'),
-    ripples: at('ripples'),
-    reach: at('reach'),
-    rippleWidth: at('rippleWidth'),
-    color: at('color')
-  };
-  gl.uniform1i(uniforms.permutation, 0);
-  gl.uniform1f(uniforms.range, RANGE);
-  gl.uniform1f(uniforms.hillRadius, HILL_RADIUS);
-  gl.uniform1f(uniforms.rippleWidth, RIPPLE_WIDTH);
-
-  return (frame) => {
-    const w = Math.max(1, Math.round(frame.width * frame.dpr));
-    const h = Math.max(1, Math.round(frame.height * frame.dpr));
-    gl.viewport(0, 0, w, h);
-    gl.uniform2f(uniforms.size, w, h);
-    gl.uniform1f(uniforms.dpr, frame.dpr);
-    gl.uniform1f(uniforms.feature, frame.feature);
-    gl.uniform1f(uniforms.z, frame.z);
-    gl.uniform1f(uniforms.step, frame.step);
-    gl.uniform1f(uniforms.amount, frame.amount);
-    gl.uniform1f(uniforms.lift, frame.lift);
-    gl.uniform2f(uniforms.hill, frame.hill[0], frame.hill[1]);
-    gl.uniform4fv(uniforms.ripples, frame.ripples);
-    gl.uniform1f(uniforms.reach, frame.reach);
-    gl.uniform3f(uniforms.color, ...frame.color);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-  };
-}
-
-function toRgb(color) {
-  const probe = document.createElement('canvas').getContext('2d');
-  if (!probe) return [0.22, 0.22, 0.25];
-  probe.fillStyle = color;
-  probe.fillRect(0, 0, 1, 1);
-  const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
-  return [r / 255, g / 255, b / 255];
-}
-
-const TopographyBackground = ({
-  lineColor = '#27272a',
-  levels = 16,
-  speed = 0.85,
-  scale = 1.05,
-  peak = 1.1,
-  interactive = true
-}) => {
-  const containerRef = useRef(null);
-  const canvasRef = useRef(null);
-
-  const stateRef = useRef({
-    pointerX: 0,
-    pointerY: 0,
-    hillX: 0,
-    hillY: 0,
-    raised: 0,
-    hill: 0,
-    rise: 0,
-    ripples: [],
-    time: 0,
-    pace: MIN_FRAME
-  });
-
-  useEffect(() => {
-    const onPointerMove = (e) => {
-      if (!interactive) return;
-      stateRef.current.pointerX = e.clientX;
-      stateRef.current.pointerY = e.clientY;
-      stateRef.current.raised = 1;
-    };
-    const onPointerLeave = () => {
-      stateRef.current.raised = 0;
-    };
-    const onPointerDown = (e) => {
-      if (!interactive) return;
-      stateRef.current.pointerX = e.clientX;
-      stateRef.current.pointerY = e.clientY;
-      stateRef.current.ripples = [
-        ...stateRef.current.ripples.slice(-3),
-        { x: e.clientX, y: e.clientY, start: performance.now(), duration: 2600 }
-      ];
-    };
-
-    window.addEventListener('pointermove', onPointerMove, { passive: true });
-    window.addEventListener('pointerleave', onPointerLeave, { passive: true });
-    window.addEventListener('pointerdown', onPointerDown, { passive: true });
-    return () => {
-      window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerleave', onPointerLeave);
-      window.removeEventListener('pointerdown', onPointerDown);
-    };
-  }, [interactive]);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const container = containerRef.current;
-    if (!canvas || !container) return;
-
-    const gl = canvas.getContext('webgl', {
-      premultipliedAlpha: true,
-      preserveDrawingBuffer: true,
-      antialias: false
-    });
-    const renderGl = gl ? createGlRenderer(gl) : null;
-
-    let rafId = 0;
-    let lastTs = performance.now();
-    const mountTs = lastTs;
-    let width = window.innerWidth;
-    let height = window.innerHeight;
-    let dpr = 1;
-
-    const context2d = !renderGl ? canvas.getContext('2d') : null;
-    let cols = 0;
-    let rows = 0;
-    let field = new Float32Array(0);
-    let levelLow = new Int16Array(0);
-    let levelHigh = new Int16Array(0);
-    let bucketStart = new Int32Array(0);
-    let bucketCells = new Int32Array(0);
-    let contours = createContours(0);
-
-    const resize = () => {
-      const rect = container.getBoundingClientRect();
-      width = rect.width || window.innerWidth;
-      height = rect.height || window.innerHeight;
-      dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
-      canvas.width = Math.max(1, Math.round(width * dpr));
-      canvas.height = Math.max(1, Math.round(height * dpr));
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-
-      if (stateRef.current.hill === 0) {
-        stateRef.current.pointerX = width / 2;
-        stateRef.current.pointerY = height / 2;
-        stateRef.current.hillX = width / 2;
-        stateRef.current.hillY = height / 2;
-      }
-
-      if (!renderGl) {
-        cols = Math.ceil(width / CELL) + 1;
-        rows = Math.ceil(height / CELL) + 1;
-        field = new Float32Array((cols + 1) * (rows + 1));
-        levelLow = new Int16Array(rows * cols);
-        levelHigh = new Int16Array(rows * cols);
-        contours = createContours(2 * (rows + 1) * (cols + 1) + 4);
-      }
-    };
-
-    resize();
-    const observer = new ResizeObserver(resize);
-    observer.observe(container);
-
-    const rgb = toRgb(lineColor);
-    const ripplesArr = new Float32Array(16);
-
-    const loop = (now) => {
-      const dt = Math.min(64, now - lastTs);
-      lastTs = now;
-      const st = stateRef.current;
-
-      if (!document.hidden) {
-        st.time += dt;
-      }
-
-      st.hillX += (st.pointerX - st.hillX) * 0.14;
-      st.hillY += (st.pointerY - st.hillY) * 0.14;
-      st.hill += (st.raised - st.hill) * 0.1;
-      const riseProgress = Math.min(1, (now - mountTs) / 1400);
-      st.rise = 1 - Math.pow(1 - riseProgress, 3);
-
-      st.ripples = st.ripples.filter((r) => now - r.start < r.duration);
-
-      if (renderGl) {
-        ripplesArr.fill(0);
-        st.ripples.slice(-4).forEach((r, i) => {
-          const raw = Math.min(1, (now - r.start) / r.duration);
-          const eased = 1 - Math.pow(1 - raw, 2.2);
-          ripplesArr[i * 4] = r.x;
-          ripplesArr[i * 4 + 1] = r.y;
-          ripplesArr[i * 4 + 2] = eased;
-          ripplesArr[i * 4 + 3] = 1;
-        });
-
-        renderGl({
-          width,
-          height,
-          dpr,
-          feature: FEATURE * scale,
-          z: st.time * 0.00005 * speed,
-          step: (2 * RANGE) / Math.max(2, Math.round(levels)),
-          amount: st.rise,
-          lift: st.hill * peak * 1.5,
-          hill: [st.hillX, st.hillY],
-          ripples: ripplesArr,
-          reach: Math.hypot(width, height) * 0.8,
-          color: rgb
-        });
-      } else if (context2d && width > 0 && height > 0) {
-        const size = FEATURE * scale;
-        const z = st.time * 0.00005 * speed;
-        const lift = st.hill * peak * 1.5;
-        const reach = Math.hypot(width, height) * 0.8;
-        let idx = 0;
-        for (let row = 0; row <= rows; row++) {
-          const y = row * CELL;
-          for (let col = 0; col <= cols; col++) {
-            const x = col * CELL;
-            const nx = x / size;
-            const ny = y / size;
-            let value = noise3D(nx, ny, z) * 1.1 + noise3D(nx * 2.1, ny * 2.1, z * 1.7) * 0.45;
-            if (lift > 0) {
-              value += lift * Math.exp(-Math.hypot(x - st.hillX, y - st.hillY) / HILL_RADIUS);
-            }
-            for (const r of st.ripples) {
-              const raw = Math.min(1, (now - r.start) / r.duration);
-              const p = 1 - Math.pow(1 - raw, 2.2);
-              const d = Math.hypot(x - r.x, y - r.y) - p * reach;
-              value +=
-                0.9 *
-                (1 - p) *
-                Math.cos((d / RIPPLE_WIDTH) * 1.8) *
-                Math.exp(-(d * d) / (2 * RIPPLE_WIDTH * RIPPLE_WIDTH));
-            }
-            field[idx++] = value * st.rise;
-          }
-        }
-
-        const count = Math.max(2, Math.round(levels));
-        const step = (2 * RANGE) / count;
-        const minor = new Path2D();
-        const major = new Path2D();
-        const stride = cols + 1;
-        let lowest = Infinity;
-        let highest = -Infinity;
-
-        for (let row = 0; row < rows; row++) {
-          for (let col = 0; col < cols; col++) {
-            const i = row * stride + col;
-            const a = field[i];
-            const b = field[i + 1];
-            const c = field[i + stride + 1];
-            const d = field[i + stride];
-            const first = Math.ceil((Math.min(a, b, c, d) + RANGE) / step);
-            const last = Math.floor((Math.max(a, b, c, d) + RANGE) / step);
-            levelLow[row * cols + col] = first;
-            levelHigh[row * cols + col] = last;
-            if (first < lowest) lowest = first;
-            if (last > highest) highest = last;
-          }
-        }
-
-        const span = highest - lowest + 1;
-        if (bucketStart.length < span + 1) bucketStart = new Int32Array(span + 1);
-        bucketStart.fill(0, 0, span + 1);
-        let entries = 0;
-        for (let cell = 0; cell < rows * cols; cell++) {
-          for (let level = levelLow[cell]; level <= levelHigh[cell]; level++) {
-            bucketStart[level - lowest + 1]++;
-            entries++;
-          }
-        }
-        for (let l = 0; l < span; l++) bucketStart[l + 1] += bucketStart[l];
-        if (bucketCells.length < entries) bucketCells = new Int32Array(entries * 2);
-        const fill = bucketStart.slice(0, span);
-        for (let cell = 0; cell < rows * cols; cell++) {
-          for (let level = levelLow[cell]; level <= levelHigh[cell]; level++) {
-            bucketCells[fill[level - lowest]++] = cell;
-          }
-        }
-
-        for (let level = lowest; level <= highest; level++) {
-          const v = level * step - RANGE;
-          const end = bucketStart[level - lowest + 1];
-          for (let e = bucketStart[level - lowest]; e < end; e++) {
-            const cell = bucketCells[e];
-            const row = (cell / cols) | 0;
-            const col = cell - row * cols;
-            const i = row * stride + col;
-            const a = field[i];
-            const b = field[i + 1];
-            const c = field[i + stride + 1];
-            const d = field[i + stride];
-            const code = (a > v ? 8 : 0) | (b > v ? 4 : 0) | (c > v ? 2 : 0) | (d > v ? 1 : 0);
-            if (code === 0 || code === 15) continue;
-            const x = col * CELL;
-            const y = row * CELL;
-            const top = x + ((v - a) / (b - a)) * CELL;
-            const right = y + ((v - b) / (c - b)) * CELL;
-            const bottom = x + ((v - d) / (c - d)) * CELL;
-            const left = y + ((v - a) / (d - a)) * CELL;
-            const T = i * 2;
-            const B = T + stride * 2;
-            const L = T + 1;
-            const R = T + 3;
-            const k = contours;
-            switch (code) {
-              case 1:
-              case 14:
-                addSegment(k, L, x, left, B, bottom, y + CELL);
-                break;
-              case 2:
-              case 13:
-                addSegment(k, B, bottom, y + CELL, R, x + CELL, right);
-                break;
-              case 3:
-              case 12:
-                addSegment(k, L, x, left, R, x + CELL, right);
-                break;
-              case 4:
-              case 11:
-                addSegment(k, T, top, y, R, x + CELL, right);
-                break;
-              case 6:
-              case 9:
-                addSegment(k, T, top, y, B, bottom, y + CELL);
-                break;
-              case 7:
-              case 8:
-                addSegment(k, L, x, left, T, top, y);
-                break;
-              case 5:
-              case 10: {
-                const center = (a + b + c + d) / 4 > v;
-                if ((code === 5) === center) {
-                  addSegment(k, L, x, left, T, top, y);
-                  addSegment(k, B, bottom, y + CELL, R, x + CELL, right);
-                } else {
-                  addSegment(k, L, x, left, B, bottom, y + CELL);
-                  addSegment(k, T, top, y, R, x + CELL, right);
-                }
-                break;
-              }
-            }
-          }
-          traceLevel(level % 5 === 0 ? major : minor, contours);
-        }
-
-        context2d.setTransform(dpr, 0, 0, dpr, 0, 0);
-        context2d.clearRect(0, 0, width, height);
-        context2d.strokeStyle = lineColor;
-        context2d.lineCap = 'round';
-        context2d.globalAlpha = 0.4;
-        context2d.lineWidth = 1;
-        context2d.stroke(minor);
-        context2d.globalAlpha = 0.85;
-        context2d.lineWidth = 1.5;
-        context2d.stroke(major);
-        context2d.globalAlpha = 1;
-      }
-
-      rafId = requestAnimationFrame(loop);
-    };
-
-    rafId = requestAnimationFrame(loop);
-    return () => {
-      cancelAnimationFrame(rafId);
-      observer.disconnect();
-    };
-  }, [lineColor, levels, speed, scale, peak]);
-
-  return (
-    <div
-      ref={containerRef}
-      aria-hidden="true"
-      className="fixed inset-0 pointer-events-none overflow-hidden z-0 bg-[#09090b]"
-    >
-      <canvas ref={canvasRef} className="block w-full h-full opacity-90" />
-      <div
-        className="absolute inset-0 pointer-events-none"
-        style={{
-          background:
-            'radial-gradient(ellipse at center, rgba(9,9,11,0.15) 0%, rgba(9,9,11,0.78) 100%)'
-        }}
-      />
-    </div>
-  );
-};
-
-// ============================================================================
 // 2. КАСТОМНЫЕ ТАКТИЧЕСКИЕ SVG-ИКОНКИ (ВЕЗДЕ В ИНТЕРФЕЙСЕ)
 // ============================================================================
 const Icons = {
@@ -910,6 +158,51 @@ const Icons = {
     <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8">
       <path d="M4 5H10L12 7H20V19H4V5Z" strokeLinejoin="round" />
       <path d="M8 12H16M8 15.5H13" strokeLinecap="round" />
+    </svg>
+  ),
+  ArrowRight: ({ className = 'w-4 h-4' }) => (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M5 12H19M13 6L19 12L13 18" />
+    </svg>
+  ),
+  Telegram: ({ className = 'w-4 h-4' }) => (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round">
+      <path d="M21 4L3 11.2L9 13.4L11.2 20L14.2 16L18.6 19.4L21 4Z" />
+      <path d="M9 13.4L21 4" />
+    </svg>
+  ),
+  AdminTeam: ({ className = 'w-4 h-4' }) => (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 3L19 6V11.5C19 15.6 16.2 19.2 12 20.5C7.8 19.2 5 15.6 5 11.5V6L12 3Z" />
+      <circle cx="12" cy="10" r="2.2" />
+      <path d="M8.6 15.6C9.3 14.2 10.5 13.5 12 13.5C13.5 13.5 14.7 14.2 15.4 15.6" />
+    </svg>
+  ),
+  Infinity: ({ className = 'w-4 h-4' }) => (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 12C10.5 9.5 8.8 8 7 8C4.8 8 3.5 9.7 3.5 12C3.5 14.3 4.8 16 7 16C8.8 16 10.5 14.5 12 12C13.5 9.5 15.2 8 17 8C19.2 8 20.5 9.7 20.5 12C20.5 14.3 19.2 16 17 16C15.2 16 13.5 14.5 12 12Z" />
+    </svg>
+  ),
+  WarnTriangle: ({ className = 'w-4 h-4' }) => (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 4L21 19H3L12 4Z" />
+      <path d="M12 10V14M12 16.6V16.7" />
+    </svg>
+  ),
+  Spinner: ({ className = 'w-4 h-4' }) => (
+    <svg viewBox="0 0 24 24" className={`${className} animate-spin`} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+      <path d="M12 3A9 9 0 1 0 21 12" />
+    </svg>
+  ),
+  Sparkle: ({ className = 'w-4 h-4' }) => (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 3L13.8 9.2L20 11L13.8 12.8L12 19L10.2 12.8L4 11L10.2 9.2L12 3Z" />
+    </svg>
+  ),
+  Edit: ({ className = 'w-4 h-4' }) => (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 20H8L19 9L15 5L4 16V20Z" />
+      <path d="M13 7L17 11" />
     </svg>
   )
 };
@@ -1216,7 +509,6 @@ const TacticalCalendarPicker = ({ value, onChange }) => {
 // ============================================================================
 const STORAGE_KEY = 'helper_hub_prod_v2_state';
 const SESSION_KEY = 'helper_hub_prod_v2_session';
-const SECRET_ACCESS_CODE = '223344';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
@@ -1450,6 +742,231 @@ const TimerTiles = ({ ms, dim = false }) => {
   );
 };
 
+// ---------- API с токеном сессии ----------
+let AUTH_TOKEN = '';
+const api = async (url, opts = {}) => {
+  const r = await fetch(url, {
+    cache: 'no-store',
+    ...opts,
+    headers: {
+      ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(AUTH_TOKEN ? { Authorization: `Bearer ${AUTH_TOKEN}` } : {}),
+      ...(opts.headers || {})
+    }
+  });
+  let j = null;
+  try {
+    j = await r.json();
+  } catch {
+    /* пустой ответ */
+  }
+  if (!r.ok) {
+    const e = new Error(j?.error || `http_${r.status}`);
+    e.status = r.status;
+    throw e;
+  }
+  return j;
+};
+
+const ERROR_TEXT = {
+  bad_nick: 'Ник: 2–24 символа — буквы, цифры, пробел, _ . -',
+  nick_taken: 'Этот ник уже занят',
+  bot_disabled: 'Вход временно недоступен: бот ещё не настроен',
+  too_many_requests: 'Слишком много попыток, подождите немного',
+  exists: 'Вы уже зарегистрированы — начните вход заново',
+  bad_state: 'Ссылка устарела — начните вход заново',
+  forbidden: 'Недостаточно прав для этого действия',
+  last_supreme: 'Нельзя убрать последнего «Следящего за происходящим»',
+  self: 'Это действие нельзя применить к себе'
+};
+const errText = (code) => ERROR_TEXT[code] || 'Что-то пошло не так, попробуйте ещё раз';
+
+// ---------- Длительность таймера ----------
+const UNIT_MS = { min: MIN_MS, hours: HOUR_MS, days: DAY_MS };
+const UNIT_LABEL = { min: 'мин', hours: 'ч', days: 'дн' };
+
+function fmtDuration(ms) {
+  if (!ms) return 'без таймера';
+  const d = Math.floor(ms / DAY_MS);
+  const h = Math.floor((ms % DAY_MS) / HOUR_MS);
+  const m = Math.floor((ms % HOUR_MS) / MIN_MS);
+  const parts = [];
+  if (d) parts.push(`${d} дн.`);
+  if (h) parts.push(`${h} ч`);
+  if (m) parts.push(`${m} мин`);
+  return parts.length ? parts.join(' ') : '< 1 мин';
+}
+const repDuration = (rep) => rep.durationMs ?? (rep.durationDays ? rep.durationDays * DAY_MS : null);
+
+const DEFAULT_TIMER = { days: 5, noTimer: false, customOn: false, customValue: '', customUnit: 'hours' };
+
+// возвращает { ok, ms } — ms = null означает «без таймера»
+function resolveTimer(tm) {
+  if (tm.noTimer) return { ok: true, ms: null };
+  if (tm.customOn) {
+    const v = Number(String(tm.customValue).replace(',', '.'));
+    if (!(v > 0)) return { ok: false, ms: 0 };
+    const ms = Math.round(v * UNIT_MS[tm.customUnit]);
+    return { ok: ms >= MIN_MS && ms <= 3650 * DAY_MS, ms };
+  }
+  return { ok: true, ms: Math.max(1, Number(tm.days) || 5) * DAY_MS };
+}
+
+// ---------- Выбор времени таймера: пресеты, своё время или без таймера ----------
+const TimerPicker = ({ value, onChange }) => {
+  const presets = [3, 5, 7, 14];
+  const res = resolveTimer(value);
+  const chip = (active) =>
+    `px-3.5 py-2 rounded-full text-[11px] font-extrabold border cursor-pointer inline-flex items-center gap-1.5 ${
+      active ? 'bg-white text-black border-white' : 'bg-white/[0.05] text-zinc-300 border-white/10 hover:bg-white/10'
+    }`;
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-2">
+        {presets.map((d) => (
+          <button
+            key={d}
+            type="button"
+            onClick={() => onChange({ ...value, days: d, noTimer: false, customOn: false })}
+            className={chip(!value.noTimer && !value.customOn && value.days === d)}
+          >
+            {d} дн.
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={() => onChange({ ...value, noTimer: false, customOn: true })}
+          className={chip(!value.noTimer && value.customOn)}
+        >
+          <Icons.Edit className="w-3.5 h-3.5" />
+          Своё время
+        </button>
+        <button
+          type="button"
+          onClick={() => onChange({ ...value, noTimer: true })}
+          className={chip(value.noTimer)}
+        >
+          <Icons.Infinity className="w-3.5 h-3.5" />
+          Без таймера
+        </button>
+      </div>
+
+      {!value.noTimer && value.customOn && (
+        <div className="anim-in flex items-center gap-2">
+          <input
+            type="number"
+            min="1"
+            step="any"
+            inputMode="decimal"
+            placeholder="Сколько"
+            value={value.customValue}
+            onChange={(e) => onChange({ ...value, customValue: e.target.value })}
+            className="w-28 px-4 py-2.5 rounded-xl bg-[#09090b] border border-white/10 focus:border-zinc-400 focus:outline-none text-sm text-white font-mono"
+          />
+          <div className="flex p-1 rounded-xl bg-[#09090b] border border-white/10">
+            {Object.keys(UNIT_LABEL).map((u) => (
+              <button
+                key={u}
+                type="button"
+                onClick={() => onChange({ ...value, customUnit: u })}
+                className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer ${
+                  value.customUnit === u ? 'bg-white text-black' : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                {UNIT_LABEL[u]}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="text-[11px] text-zinc-500 flex items-center gap-1.5">
+        <Icons.ClockTimer className="w-3.5 h-3.5" />
+        {res.ok ? (res.ms ? `Таймер: ${fmtDuration(res.ms)}` : 'Выговор будет бессрочным — снять его можно вручную') : 'Укажите время от 1 минуты'}
+      </div>
+    </div>
+  );
+};
+
+// ---------- Красивое подтверждение внутри сайта ----------
+const ConfirmDialog = ({ cfg, onClose }) => {
+  useEffect(() => {
+    if (!cfg) return undefined;
+    const onKey = (e) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [cfg, onClose]);
+  if (!cfg) return null;
+  const danger = cfg.danger !== false;
+  return (
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-[80] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 anim-fade"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="hh-glass anim-pop w-full max-w-sm p-6 text-center space-y-5"
+        style={{ background: '#121215' }}
+      >
+        <div
+          className={`mx-auto w-14 h-14 rounded-2xl flex items-center justify-center border ${
+            danger ? 'bg-[#ef4444]/12 text-[#ef4444] border-[#ef4444]/30' : 'bg-white/10 text-white border-white/15'
+          }`}
+        >
+          {danger ? <Icons.WarnTriangle className="w-6 h-6" /> : <Icons.CheckMark className="w-6 h-6" />}
+        </div>
+        <div className="space-y-1.5">
+          <h3 className="text-lg font-black text-white leading-tight">{cfg.title}</h3>
+          {cfg.text && <p className="text-xs text-zinc-400 leading-relaxed">{cfg.text}</p>}
+        </div>
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={onClose}
+            className="py-3 rounded-full bg-white/[0.07] hover:bg-white/[0.12] border border-white/10 text-xs font-extrabold text-zinc-200 cursor-pointer"
+          >
+            {cfg.cancelLabel || 'Отмена'}
+          </button>
+          <button
+            type="button"
+            autoFocus
+            onClick={() => {
+              const fn = cfg.onConfirm;
+              onClose();
+              fn && fn();
+            }}
+            className={`py-3 rounded-full text-xs font-extrabold cursor-pointer ${
+              danger ? 'bg-[#ef4444] hover:bg-red-500 text-white' : 'bg-white hover:bg-zinc-200 text-black'
+            }`}
+          >
+            {cfg.confirmLabel || 'Подтвердить'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ---------- Аватарка из Telegram (с запасным вариантом — инициалы) ----------
+const AVATAR_SIZES = { xs: 'w-6 h-6 text-[10px]', sm: 'w-8 h-8 text-xs', md: 'w-11 h-11 text-sm', lg: 'w-14 h-14 text-lg', xl: 'w-24 h-24 text-3xl' };
+const Avatar = ({ user, size = 'md', className = '' }) => {
+  const [bad, setBad] = useState(false);
+  const src = user?.avatar;
+  useEffect(() => setBad(false), [src]);
+  const letter = (user?.nickname || '?').trim().slice(0, 1).toUpperCase();
+  return (
+    <span
+      className={`${AVATAR_SIZES[size]} ${className} shrink-0 rounded-full overflow-hidden inline-flex items-center justify-center border border-white/15 bg-gradient-to-br from-zinc-600 to-zinc-800 font-black text-white select-none`}
+    >
+      {src && !bad ? (
+        <img src={src} alt="" draggable="false" onError={() => setBad(true)} className="w-full h-full object-cover" />
+      ) : (
+        letter
+      )}
+    </span>
+  );
+};
+
 function createInitialState() {
   return {
     helpers: [],
@@ -1472,21 +989,64 @@ export default function App() {
     }
     return createInitialState();
   });
+
+  const [session, setSession] = useState(() => {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed?.token ? parsed : null; // старые сессии без токена недействительны
+    } catch (err) {
+      console.error(err);
+    }
+    return null;
+  });
+  AUTH_TOKEN = session?.token || '';
+  const sessionToken = session?.token || '';
+
   // синхронизация с сервером: 'loading' | 'saving' | 'saved' | 'offline'
   const [syncStatus, setSyncStatus] = useState('loading');
   const [hydrated, setHydrated] = useState(false);
+  const [users, setUsers] = useState([]);
   const revRef = useRef(0);
   const skipSaveRef = useRef(false);
   const pendingRef = useRef(false);
 
+  const loadUsers = async () => {
+    try {
+      const j = await api('/api/users');
+      setUsers(j.users || []);
+    } catch (e) {
+      if (e.status === 401) setSession(null);
+    }
+  };
+
+  const loadMe = async () => {
+    try {
+      const j = await api('/api/auth/me');
+      setSession((prev) =>
+        prev &&
+        (prev.roleKey !== j.user.roleKey || prev.nickname !== j.user.nickname || prev.avatar !== j.user.avatar)
+          ? { ...prev, ...j.user }
+          : prev
+      );
+    } catch (e) {
+      if (e.status === 401) setSession(null);
+    }
+  };
+
   // первая загрузка с сервера (если на сервере пусто — отправляем локальные данные)
   useEffect(() => {
+    if (!sessionToken) {
+      setHydrated(false);
+      setUsers([]);
+      return undefined;
+    }
     let dead = false;
+    setHydrated(false);
+    setSyncStatus('loading');
     (async () => {
       try {
-        const r = await fetch('/api/state', { cache: 'no-store' });
-        if (!r.ok) throw new Error('bad status');
-        const j = await r.json();
+        const j = await api('/api/state');
         if (dead) return;
         if (j.data) {
           revRef.current = j.rev;
@@ -1494,48 +1054,45 @@ export default function App() {
           setData({ ...createInitialState(), ...j.data });
         }
         setSyncStatus('saved');
-      } catch {
-        if (!dead) setSyncStatus('offline');
+      } catch (e) {
+        if (e.status === 401) setSession(null);
+        else if (!dead) setSyncStatus('offline');
       } finally {
         if (!dead) setHydrated(true);
       }
     })();
+    loadUsers();
+    loadMe();
     return () => {
       dead = true;
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionToken]);
 
   // подтягиваем изменения других людей раз в 10 секунд
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || !sessionToken) return undefined;
     const id = setInterval(async () => {
-      if (pendingRef.current || document.hidden) return;
+      if (document.hidden) return;
+      loadUsers();
+      loadMe();
+      if (pendingRef.current) return;
       try {
-        const r = await fetch('/api/state', { cache: 'no-store' });
-        if (!r.ok) return;
-        const j = await r.json();
+        const j = await api('/api/state');
         if (j.data && j.rev > revRef.current && !pendingRef.current) {
           revRef.current = j.rev;
           skipSaveRef.current = true;
           setData({ ...createInitialState(), ...j.data });
         }
         setSyncStatus((st) => (st === 'offline' ? 'saved' : st));
-      } catch {
-        setSyncStatus('offline');
+      } catch (e) {
+        if (e.status === 401) setSession(null);
+        else setSyncStatus('offline');
       }
     }, 10000);
     return () => clearInterval(id);
-  }, [hydrated]);
-
-  const [session, setSession] = useState(() => {
-    try {
-      const raw = localStorage.getItem(SESSION_KEY);
-      if (raw) return JSON.parse(raw);
-    } catch (err) {
-      console.error(err);
-    }
-    return null;
-  });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrated, sessionToken]);
 
   useEffect(() => {
     try {
@@ -1543,32 +1100,27 @@ export default function App() {
     } catch (err) {
       console.error(err);
     }
-    if (!hydrated) return;
+    if (!hydrated || !sessionToken) return undefined;
     if (skipSaveRef.current) {
       skipSaveRef.current = false;
-      return;
+      return undefined;
     }
     pendingRef.current = true;
     setSyncStatus('saving');
     const t = setTimeout(async () => {
       try {
-        const r = await fetch('/api/state', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ data })
-        });
-        if (!r.ok) throw new Error('save failed');
-        const j = await r.json();
+        const j = await api('/api/state', { method: 'PUT', body: JSON.stringify({ data }) });
         revRef.current = j.rev;
         setSyncStatus('saved');
-      } catch {
-        setSyncStatus('offline');
+      } catch (e) {
+        if (e.status === 401) setSession(null);
+        else setSyncStatus('offline');
       } finally {
         pendingRef.current = false;
       }
     }, 500);
     return () => clearTimeout(t);
-  }, [data, hydrated]);
+  }, [data, hydrated, sessionToken]);
 
   useEffect(() => {
     try {
@@ -1590,15 +1142,22 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [toast, setToast] = useState(null);
 
-  // Экран входа
-  const [authTab, setAuthTab] = useState('code');
-  const [secretCode, setSecretCode] = useState('');
-  const [selectedCodeRole, setSelectedCodeRole] = useState('supreme');
-  const [codeError, setCodeError] = useState('');
+  // Экран входа через Telegram
+  // фазы: idle | starting | wait | need_nick | pending | rejected
+  const [loginNick, setLoginNick] = useState('');
+  const [loginPhase, setLoginPhase] = useState('idle');
+  const [loginToken, setLoginToken] = useState('');
+  const [loginLink, setLoginLink] = useState('');
+  const [loginAvatar, setLoginAvatar] = useState(null);
+  const [loginName, setLoginName] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [nickBusy, setNickBusy] = useState(false);
 
-  // Заявка
-  const [applyNick, setApplyNick] = useState('');
-  const [submittedAppId, setSubmittedAppId] = useState(null);
+  // подтверждения, таймеры и прочее
+  const [confirmCfg, setConfirmCfg] = useState(null);
+  const ask = (cfg) => setConfirmCfg(cfg);
+  const [customDays, setCustomDays] = useState('');
+  const [timerEdit, setTimerEdit] = useState(null); // { rep, tm }
 
   // Досье / Модалки
   const [selectedHelperId, setSelectedHelperId] = useState(null);
@@ -1618,8 +1177,8 @@ export default function App() {
     helperId: '',
     customNick: '',
     type: 'Строгий',
-    days: 5,
-    reason: ''
+    reason: '',
+    timer: { ...DEFAULT_TIMER }
   });
 
   const [showCloudflareModal, setShowCloudflareModal] = useState(false);
@@ -1650,7 +1209,7 @@ export default function App() {
   );
 
   const expiredReprimands = useMemo(
-    () => activeReprimands.filter((r) => r.expiresAt <= nowTs),
+    () => activeReprimands.filter((r) => r.expiresAt && r.expiresAt <= nowTs),
     [activeReprimands, nowTs]
   );
 
@@ -1659,15 +1218,9 @@ export default function App() {
     [data.helpers, nowTs]
   );
 
-  const pendingApps = useMemo(
-    () => data.applications.filter((a) => a.status === 'pending'),
-    [data.applications]
-  );
+  const pendingApps = useMemo(() => users.filter((u) => u.status === 'pending'), [users]);
 
-  const approvedWatchers = useMemo(
-    () => data.applications.filter((a) => a.status === 'approved'),
-    [data.applications]
-  );
+  const approvedWatchers = useMemo(() => users.filter((u) => u.status === 'approved'), [users]);
 
   const selectedHelper = useMemo(
     () => data.helpers.find((h) => h.id === selectedHelperId) || null,
@@ -1681,52 +1234,142 @@ export default function App() {
   const isSupreme = session?.roleKey === 'supreme';
   const isHeadOrAbove = session?.roleKey === 'supreme' || session?.roleKey === 'head';
 
-  // --- Авторизация ---
-  const handleCodeSubmit = (e) => {
-    e.preventDefault();
-    if (secretCode.trim() !== SECRET_ACCESS_CODE) {
-      setCodeError('Неверный секретный код доступа');
-      return;
+  // --- Авторизация через Telegram-бота ---
+  const LOGIN_LS = 'helper_hub_login_attempt';
+
+  const resetLogin = (keepNick = true) => {
+    try {
+      localStorage.removeItem(LOGIN_LS);
+    } catch {
+      /* ничего */
     }
-    setCodeError('');
-    const roleObj = ROLE_DEFINITIONS[selectedCodeRole];
-    setSession({
-      nickname: roleObj.label,
-      roleKey: roleObj.id,
-      loggedInAt: Date.now()
-    });
-    setSecretCode('');
-    showToast(`Выдана роль: ${roleObj.label}`);
+    setLoginToken('');
+    setLoginLink('');
+    setLoginAvatar(null);
+    setLoginPhase('idle');
+    if (!keepNick) setLoginNick('');
   };
 
-  const handleApplicationSubmit = (e) => {
+  // после перехода в Telegram и возврата на вкладку — продолжаем ту же попытку входа
+  useEffect(() => {
+    if (session) return;
+    try {
+      const raw = JSON.parse(localStorage.getItem(LOGIN_LS) || 'null');
+      if (raw?.token && Date.now() - raw.ts < 9 * 60 * 1000) {
+        setLoginToken(raw.token);
+        setLoginLink(raw.link);
+        setLoginPhase('wait');
+      }
+    } catch {
+      /* ничего */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const startTelegramLogin = async (e) => {
+    if (e) e.preventDefault();
+    if (loginPhase === 'starting') return;
+    setLoginError('');
+    setLoginPhase('starting');
+    try {
+      const j = await api('/api/auth/start', {
+        method: 'POST',
+        body: JSON.stringify({ nick: loginNick.trim() || undefined })
+      });
+      setLoginToken(j.token);
+      setLoginLink(j.link);
+      setLoginPhase('wait');
+      try {
+        localStorage.setItem(LOGIN_LS, JSON.stringify({ token: j.token, link: j.link, ts: Date.now() }));
+      } catch {
+        /* ничего */
+      }
+      // переходим в Telegram; если браузер заблокировал новую вкладку — открываем в этой же
+      const w = window.open(j.link, '_blank');
+      if (!w) window.location.assign(j.link);
+    } catch (err) {
+      setLoginPhase('idle');
+      setLoginError(errText(err.message));
+    }
+  };
+
+  const submitLoginNick = async (e) => {
     e.preventDefault();
-    const trimmed = applyNick.trim();
-    if (!trimmed) return;
-    const appObj = {
-      id: `app-${Date.now()}`,
-      nickname: trimmed,
-      status: 'pending',
-      roleKey: 'watcher',
-      createdAt: Date.now()
-    };
-    setData((prev) => ({
-      ...prev,
-      applications: [appObj, ...prev.applications]
-    }));
-    setSubmittedAppId(appObj.id);
-    setApplyNick('');
-    showToast('Заявка на доступ отправлена');
+    if (nickBusy) return;
+    setLoginError('');
+    setNickBusy(true);
+    try {
+      await api('/api/auth/nick', {
+        method: 'POST',
+        body: JSON.stringify({ token: loginToken, nick: loginNick.trim() })
+      });
+      setLoginPhase('wait'); // дальше опрос сам получит результат
+      try {
+        window.open(loginLink.split('?')[0], '_blank'); // после ника — переход в Telegram
+      } catch {
+        /* ничего */
+      }
+    } catch (err) {
+      setLoginError(errText(err.message));
+    } finally {
+      setNickBusy(false);
+    }
   };
 
-  const handleEnterAsApproved = (appItem) => {
-    setSession({
-      nickname: appItem.nickname,
-      roleKey: appItem.roleKey || 'watcher',
-      loggedInAt: Date.now()
-    });
-    showToast(`Вход выполнен: ${appItem.nickname}`);
+  // опрос сервера, пока ждём подтверждения в Telegram
+  useEffect(() => {
+    if (session || !loginToken || !['wait', 'need_nick', 'pending'].includes(loginPhase)) return undefined;
+    let dead = false;
+    const tick = async () => {
+      try {
+        const j = await api(`/api/auth/check?token=${encodeURIComponent(loginToken)}`);
+        if (dead) return;
+        if (j.status === 'ok') {
+          resetLogin();
+          setSession({ token: j.session, ...j.user });
+          showToast(`Добро пожаловать, ${j.user.nickname}`);
+        } else if (j.status === 'need_nick') {
+          setLoginAvatar(j.avatar || null);
+          setLoginName(j.firstName || '');
+          setLoginPhase((ph) => (ph === 'wait' ? 'need_nick' : ph));
+        } else if (j.status === 'pending') {
+          setLoginAvatar(j.user?.avatar || null);
+          setLoginName(j.user?.nickname || '');
+          setLoginPhase('pending');
+        } else if (j.status === 'rejected') {
+          setLoginName(j.user?.nickname || '');
+          resetLogin();
+          setLoginPhase('rejected');
+        } else if (j.status === 'expired') {
+          resetLogin();
+          setLoginError('Ссылка устарела — нажмите «Войти через Telegram» ещё раз');
+        }
+      } catch {
+        /* сеть моргнула — попробуем в следующий раз */
+      }
+    };
+    tick();
+    const id = setInterval(tick, 2000);
+    return () => {
+      dead = true;
+      clearInterval(id);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session, loginToken, loginPhase]);
+
+  const doLogout = () => {
+    api('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    setSession(null);
+    resetLogin(false);
   };
+  const requestLogout = () =>
+    ask({
+      title: 'Выйти из аккаунта?',
+      text: 'Чтобы войти снова, понадобится подтверждение через Telegram.',
+      confirmLabel: 'Выйти',
+      danger: false,
+      onConfirm: doLogout
+    });
 
   // --- Действия по составу, выговорам, повышениям и ролям ---
   const handleAddHelper = (e) => {
@@ -1841,7 +1484,11 @@ export default function App() {
     const target = data.helpers.find((h) => h.id === newRep.helperId);
     const nick = target ? target.nickname : newRep.customNick.trim();
     if (!nick || !newRep.reason.trim()) return;
-    const days = Math.max(1, Number(newRep.days) || 5);
+    const t = resolveTimer(newRep.timer);
+    if (!t.ok) {
+      showToast('Укажите корректное время таймера', 'error');
+      return;
+    }
     const now = Date.now();
     const repObj = {
       id: `rep-${now}`,
@@ -1850,19 +1497,41 @@ export default function App() {
       type: newRep.type,
       reason: newRep.reason.trim(),
       issuedAt: now,
-      expiresAt: now + days * DAY_MS,
-      durationDays: days,
+      expiresAt: t.ms ? now + t.ms : null, // null = бессрочный, без таймера
+      durationMs: t.ms,
       issuedBy: session?.nickname || 'Главный следящий за хелперами',
       status: 'active'
     };
     setData((prev) => ({
       ...prev,
       reprimands: [repObj, ...prev.reprimands],
-      logs: appendLog(prev, `Выдал ${repObj.type.toLowerCase()} выговор (${days} дн.)`, nick)
+      logs: appendLog(prev, `Выдал ${repObj.type.toLowerCase()} выговор (${t.ms ? fmtDuration(t.ms) : 'без таймера'})`, nick)
     }));
-    setNewRep({ helperId: '', customNick: '', type: 'Строгий', days: 5, reason: '' });
+    setNewRep({ helperId: '', customNick: '', type: 'Строгий', reason: '', timer: { ...DEFAULT_TIMER } });
     setShowAddRepModal(false);
-    showToast(`Выговор выдан на ${days} дн.`);
+    showToast(t.ms ? `Выговор выдан: ${fmtDuration(t.ms)}` : 'Бессрочный выговор выдан');
+  };
+
+  const handleApplyTimerEdit = () => {
+    if (!timerEdit) return;
+    const t = resolveTimer(timerEdit.tm);
+    if (!t.ok) {
+      showToast('Укажите корректное время таймера', 'error');
+      return;
+    }
+    const rep = timerEdit.rep;
+    const now = Date.now();
+    setData((prev) => ({
+      ...prev,
+      reprimands: prev.reprimands.map((r) =>
+        r.id === rep.id
+          ? { ...r, issuedAt: t.ms ? now : r.issuedAt, expiresAt: t.ms ? now + t.ms : null, durationMs: t.ms }
+          : r
+      ),
+      logs: appendLog(prev, t.ms ? `Изменил таймер выговора (${fmtDuration(t.ms)})` : 'Убрал таймер выговора', rep.helperNickname)
+    }));
+    setTimerEdit(null);
+    showToast(t.ms ? `Таймер обновлён: ${fmtDuration(t.ms)}` : 'Таймер убран');
   };
 
   const handleRemoveReprimand = (rep) => {
@@ -1886,52 +1555,116 @@ export default function App() {
     showToast('Срок выговора переведён в истёкший');
   };
 
-  const handleAppDecision = (appItem, status, roleKey = 'watcher') => {
-    setData((prev) => ({
-      ...prev,
-      applications: prev.applications.map((a) =>
-        a.id === appItem.id ? { ...a, status, roleKey } : a
-      ),
-      logs: appendLog(
-        prev,
+  const handleAppDecision = async (appItem, status, roleKey = 'watcher') => {
+    try {
+      await api(`/api/users/${appItem.id}/decision`, {
+        method: 'POST',
+        body: JSON.stringify({ status, roleKey })
+      });
+      await loadUsers();
+      setData((prev) => ({
+        ...prev,
+        logs: appendLog(
+          prev,
+          status === 'approved'
+            ? `Одобрил доступ (${ROLE_DEFINITIONS[roleKey]?.shortLabel})`
+            : 'Отклонил заявку на доступ',
+          appItem.nickname
+        )
+      }));
+      showToast(
         status === 'approved'
-          ? `Одобрил доступ (${ROLE_DEFINITIONS[roleKey]?.shortLabel})`
-          : 'Отклонил заявку на доступ',
-        appItem.nickname
-      )
-    }));
-    showToast(
-      status === 'approved'
-        ? `Одобрено: ${appItem.nickname} (${ROLE_DEFINITIONS[roleKey]?.shortLabel})`
-        : `Заявка ${appItem.nickname} отклонена`
-    );
+          ? `Одобрено: ${appItem.nickname} (${ROLE_DEFINITIONS[roleKey]?.shortLabel})`
+          : `Заявка ${appItem.nickname} отклонена`
+      );
+    } catch (err) {
+      showToast(errText(err.message), 'error');
+    }
   };
 
-  const handleChangeStaffRole = (appId, newRoleKey) => {
-    const targetApp = data.applications.find((a) => a.id === appId);
-    if (!targetApp) return;
-    setData((prev) => ({
-      ...prev,
-      applications: prev.applications.map((a) =>
-        a.id === appId ? { ...a, roleKey: newRoleKey } : a
-      ),
-      logs: appendLog(
-        prev,
-        `Изменил роль на «${ROLE_DEFINITIONS[newRoleKey]?.label}»`,
-        targetApp.nickname
-      )
-    }));
-    showToast(`Роль для ${targetApp.nickname} обновлена`);
+  const handleChangeStaffRole = async (userId, newRoleKey) => {
+    const target = users.find((u) => u.id === userId);
+    if (!target || target.roleKey === newRoleKey) return;
+    try {
+      await api(`/api/users/${userId}/role`, { method: 'POST', body: JSON.stringify({ roleKey: newRoleKey }) });
+      await loadUsers();
+      setData((prev) => ({
+        ...prev,
+        logs: appendLog(prev, `Изменил роль на «${ROLE_DEFINITIONS[newRoleKey]?.label}»`, target.nickname)
+      }));
+      showToast(`Роль для ${target.nickname} обновлена`);
+    } catch (err) {
+      showToast(errText(err.message), 'error');
+    }
   };
 
-  const handleRevokeStaff = (appItem) => {
-    setData((prev) => ({
-      ...prev,
-      applications: prev.applications.filter((a) => a.id !== appItem.id),
-      logs: appendLog(prev, 'Забрал доступ в портал', appItem.nickname)
-    }));
-    showToast(`Доступ для ${appItem.nickname} закрыт`);
+  const handleRevokeStaff = async (appItem) => {
+    try {
+      await api(`/api/users/${appItem.id}`, { method: 'DELETE' });
+      await loadUsers();
+      setData((prev) => ({ ...prev, logs: appendLog(prev, 'Забрал доступ в портал', appItem.nickname) }));
+      showToast(`Доступ для ${appItem.nickname} закрыт`);
+    } catch (err) {
+      showToast(errText(err.message), 'error');
+    }
   };
+
+  // ---- запросы подтверждения для опасных действий ----
+  const requestDeleteHelper = (helper) =>
+    ask({
+      title: `Удалить ${helper.nickname}?`,
+      text: 'Хелпер исчезнет из состава вместе с досье и заметками. Это действие нельзя отменить.',
+      confirmLabel: 'Удалить',
+      onConfirm: () => handleDeleteHelper(helper)
+    });
+  const requestDeleteNote = (helperId, noteId) =>
+    ask({
+      title: 'Удалить заметку?',
+      text: 'Заметка пропадёт из досье навсегда.',
+      confirmLabel: 'Удалить',
+      onConfirm: () => handleDeleteNote(helperId, noteId)
+    });
+  const requestRemoveReprimand = (rep) =>
+    ask({
+      title: `Снять выговор с ${rep.helperNickname}?`,
+      text: 'Выговор уйдёт из активных, запись останется в журнале.',
+      confirmLabel: 'Снять выговор',
+      danger: false,
+      onConfirm: () => handleRemoveReprimand(rep)
+    });
+  const requestExpireReprimand = (rep) =>
+    ask({
+      title: 'Завершить срок выговора?',
+      text: `Таймер ${rep.helperNickname} сразу станет истёкшим.`,
+      confirmLabel: 'Завершить',
+      danger: false,
+      onConfirm: () => handleSimulateExpire(rep.id)
+    });
+  const requestPromote = (helper) =>
+    ask({
+      title: `Повысить ${helper.nickname}?`,
+      text:
+        helper.rank === 'Хелпер'
+          ? 'Ранг станет «Мл. Адм», таймер 7 дней начнётся заново.'
+          : 'Таймер 7 дней начнётся заново.',
+      confirmLabel: 'Повысить',
+      danger: false,
+      onConfirm: () => handlePromoteHelper(helper)
+    });
+  const requestRevokeStaff = (staff) =>
+    ask({
+      title: `Забрать доступ у ${staff.nickname}?`,
+      text: 'Человек потеряет доступ к порталу. Войти снова он сможет только по новой заявке.',
+      confirmLabel: 'Забрать доступ',
+      onConfirm: () => handleRevokeStaff(staff)
+    });
+  const requestRejectApp = (appItem) =>
+    ask({
+      title: `Отклонить заявку ${appItem.nickname}?`,
+      text: 'Человек получит сообщение в Telegram.',
+      confirmLabel: 'Отклонить',
+      onConfirm: () => handleAppDecision(appItem, 'rejected')
+    });
 
   const handleExportJson = () => {
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -1952,8 +1685,15 @@ export default function App() {
       try {
         const parsed = JSON.parse(ev.target.result);
         if (parsed.helpers && parsed.reprimands) {
-          setData({ ...createInitialState(), ...parsed });
-          showToast('База успешно импортирована');
+          ask({
+            title: 'Заменить текущую базу?',
+            text: `Все данные на сайте будут заменены содержимым файла (хелперов: ${parsed.helpers.length}). Лучше сначала сделать экспорт.`,
+            confirmLabel: 'Заменить',
+            onConfirm: () => {
+              setData({ ...createInitialState(), ...parsed });
+              showToast('База успешно импортирована');
+            }
+          });
         } else {
           showToast('Некорректный файл', 'error');
         }
@@ -1993,12 +1733,17 @@ export default function App() {
     showToast('Журнал скачан');
   };
 
-  const handleClearLogs = () => {
-    if (!window.confirm('Очистить весь журнал? Это действие нельзя отменить.')) return;
-    setData((prev) => ({ ...prev, logs: [] }));
-    setLogFilter('all');
-    showToast('Журнал очищен');
-  };
+  const handleClearLogs = () =>
+    ask({
+      title: 'Очистить весь журнал?',
+      text: 'Все записи будут удалены без возможности восстановления.',
+      confirmLabel: 'Очистить',
+      onConfirm: () => {
+        setData((prev) => ({ ...prev, logs: [] }));
+        setLogFilter('all');
+        showToast('Журнал очищен');
+      }
+    });
 
   const copyCommand = (cmd) => {
     navigator.clipboard?.writeText(cmd);
@@ -2010,274 +1755,198 @@ export default function App() {
   // 7. ЭКРАН ВХОДА (ЧИСТЫЙ, БЕЗ ЛИШНИХ ПОДТЕКСТОВ)
   // ==========================================================================
   if (!session) {
-    const currentSubmittedApp = submittedAppId
-      ? data.applications.find((a) => a.id === submittedAppId)
-      : null;
+    const botUrl = loginLink ? loginLink.split('?')[0] : 'https://t.me/helperhubregion_bot';
+    const steps = [
+      { n: 1, title: 'Введите ник', text: 'Panic, Lana, Temich — как вас знают в администрации.', icon: Icons.Edit },
+      { n: 2, title: 'Откройте Telegram', text: 'Бот узнает вас по ссылке и заберёт аватарку.', icon: Icons.Telegram },
+      { n: 3, title: 'Готово', text: 'Сайт откроется сам, как только вход подтверждён.', icon: Icons.CheckMark }
+    ];
+    const inputCls =
+      'w-full px-5 py-3.5 rounded-full bg-black/40 border border-white/10 focus:border-white/40 focus:outline-none text-sm text-white placeholder:text-zinc-600 transition';
+    const pillBtn =
+      'w-full py-3.5 rounded-full bg-white hover:bg-zinc-200 text-black font-black text-xs sm:text-sm tracking-wide transition-all cursor-pointer inline-flex items-center justify-center gap-2.5 disabled:opacity-60 disabled:cursor-wait';
+    const ghostBtn =
+      'w-full py-3 rounded-full bg-white/[0.06] hover:bg-white/10 border border-white/10 text-zinc-200 font-extrabold text-xs transition cursor-pointer inline-flex items-center justify-center gap-2';
 
     return (
-      <div className="min-h-screen bg-[#09090b] text-white relative flex flex-col justify-between p-4 sm:p-8 font-sans selection:bg-[#ef4444] selection:text-white">
-        <TopographyBackground lineColor="#27272a" levels={16} speed={0.85} scale={1.05} peak={1.1} />
-
-        {/* Верхняя шапка — только иконка + HELPER HUB */}
-        <header className="relative z-10 max-w-6xl w-full mx-auto flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-[#111114] border border-[#222227] flex items-center justify-center shadow-lg">
+      <div className="min-h-screen text-white relative flex flex-col p-4 sm:p-8 font-sans selection:bg-white selection:text-black">
+        <header className="relative z-10 max-w-6xl w-full mx-auto">
+          <div className="hh-pill inline-flex items-center gap-3 rounded-full pl-2 pr-5 h-12">
+            <span className="w-8 h-8 rounded-full bg-white/[0.07] border border-white/10 flex items-center justify-center overflow-hidden">
               <Icons.LogoMark />
-            </div>
+            </span>
+            <span className="font-black tracking-wider text-sm uppercase">HELPER HUB</span>
           </div>
         </header>
 
-        {/* Центральная карточка входа */}
-        <div className="relative z-10 max-w-6xl w-full mx-auto my-auto py-8 grid lg:grid-cols-2 gap-10 items-center">
-        <div className="hidden lg:block">
-          <HeroWidgets helpers={data.helpers.length} active={activeReprimands.length} ready={readyToPromote.length} logs={data.logs} />
-        </div>
-        <main className="w-full max-w-md mx-auto">
-          <div className="bg-[#111114]/95 backdrop-blur-md border border-[#222227] rounded-[20px] p-6 sm:p-8 shadow-[0_24px_60px_rgba(0,0,0,0.85)]">
-            <div className="text-center mb-7">
-              <h1 className="hh-wordmark hh-wordmark-sm" data-t="HELPER HUB">
-                HELPER <em>HUB</em>
-              </h1>
-            </div>
-
-            {/* Переключатель режимов */}
-            <div className="grid grid-cols-2 gap-1.5 p-1.5 rounded-xl bg-[#09090b] border border-[#222227] mb-6">
-              <button
-                type="button"
-                onClick={() => setAuthTab('code')}
-                className={`py-2.5 px-3 rounded-lg text-xs font-extrabold transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                  authTab === 'code'
-                    ? 'bg-white text-black shadow-[0_0_20px_rgba(255,255,255,0.2)]'
-                    : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                <Icons.AccessGate className="w-3.5 h-3.5" />
-                Вход
-              </button>
-              <button
-                type="button"
-                onClick={() => setAuthTab('apply')}
-                className={`py-2.5 px-3 rounded-lg text-xs font-extrabold transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                  authTab === 'apply'
-                    ? 'bg-white text-black shadow-[0_0_20px_rgba(255,255,255,0.2)]'
-                    : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                <Icons.TeamRoster className="w-3.5 h-3.5" />
-                Заявка
-              </button>
-            </div>
-
-            {/* ВКЛАДКА 1: ВХОД ПО КОДУ (БЕЗ ПОДТЕКСТОВ В КАРТОЧКАХ РОЛЕЙ) */}
-            {authTab === 'code' && (
-              <form onSubmit={handleCodeSubmit} className="space-y-4">
-                <div>
-                  <div className="grid grid-cols-1 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedCodeRole('supreme')}
-                      className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between ${
-                        selectedCodeRole === 'supreme'
-                          ? 'bg-[#181214] border-[#ef4444] shadow-[0_0_18px_rgba(239,68,68,0.2)]'
-                          : 'bg-[#09090b] border-[#222227] hover:border-zinc-700'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <span className="w-8 h-8 rounded-lg bg-[#ef4444]/15 text-[#ef4444] flex items-center justify-center shrink-0">
-                          <Icons.EyeSupreme className="w-4 h-4" />
-                        </span>
-                        <span className="text-xs sm:text-sm font-extrabold text-white">
-                          Следящий за происходящим
-                        </span>
-                      </div>
-                      <span
-                        className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
-                          selectedCodeRole === 'supreme'
-                            ? 'border-[#ef4444] bg-[#ef4444]'
-                            : 'border-zinc-600'
-                        }`}
-                      >
-                        {selectedCodeRole === 'supreme' && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                        )}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setSelectedCodeRole('head')}
-                      className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between ${
-                        selectedCodeRole === 'head'
-                          ? 'bg-[#16161a] border-white shadow-[0_0_15px_rgba(255,255,255,0.12)]'
-                          : 'bg-[#09090b] border-[#222227] hover:border-zinc-700'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <span className="w-8 h-8 rounded-lg bg-white/10 text-white flex items-center justify-center shrink-0">
-                          <Icons.CrownWatcher className="w-4 h-4" />
-                        </span>
-                        <span className="text-xs sm:text-sm font-extrabold text-white">
-                          Главный следящий за хелперами
-                        </span>
-                      </div>
-                      <span
-                        className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
-                          selectedCodeRole === 'head'
-                            ? 'border-white bg-white'
-                            : 'border-zinc-600'
-                        }`}
-                      >
-                        {selectedCodeRole === 'head' && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-black" />
-                        )}
-                      </span>
-                    </button>
+        <div className="relative z-10 max-w-6xl w-full mx-auto my-auto py-10 grid lg:grid-cols-[1.15fr_1fr] gap-10 lg:gap-14 items-center">
+          <section className="hidden lg:block space-y-9 anim-in">
+            <h1 className="hh-wordmark">
+              HELPER
+              <br />
+              <em>HUB</em>
+            </h1>
+            <div className="grid gap-3.5">
+              {steps.map((st) => (
+                <div key={st.n} className="hh-step flex items-center gap-4 p-4 pr-6">
+                  <span className="hh-step-num">{st.n}</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[10px] uppercase tracking-[0.2em] text-zinc-500">Шаг {st.n}</div>
+                    <div className="text-base font-black text-white leading-tight mt-0.5">{st.title}</div>
+                    <div className="text-xs text-zinc-400 mt-1 leading-relaxed">{st.text}</div>
                   </div>
+                  <span className="w-11 h-11 rounded-2xl bg-white/[0.06] border border-white/10 flex items-center justify-center text-zinc-200 shrink-0">
+                    <st.icon className="w-5 h-5" />
+                  </span>
                 </div>
+              ))}
+            </div>
+          </section>
 
-                <div>
-                  <input
-                    type="password"
-                    inputMode="numeric"
-                    placeholder="••••••"
-                    value={secretCode}
-                    onChange={(e) => {
-                      setSecretCode(e.target.value);
-                      setCodeError('');
-                    }}
-                    className="w-full px-4 py-3.5 rounded-xl bg-[#09090b] border border-[#222227] focus:border-[#ef4444] focus:outline-none text-sm font-mono tracking-[0.25em] text-white placeholder:tracking-normal placeholder:font-sans placeholder:text-zinc-600 transition"
-                  />
-                  {codeError && (
-                    <p className="text-xs text-[#ef4444] mt-2 font-semibold">{codeError}</p>
-                  )}
-                </div>
-
-                <button
-                  type="submit"
-                  className="w-full py-3.5 rounded-xl bg-white hover:bg-zinc-200 text-black font-black text-xs sm:text-sm tracking-wide transition-all cursor-pointer shadow-[0_0_25px_rgba(255,255,255,0.18)] active:scale-[0.99]"
-                >
-                  Войти
-                </button>
-
-                {approvedWatchers.length > 0 && (
-                  <div className="pt-4 mt-4 border-t border-[#222227]">
-                    <div className="space-y-2 max-h-36 overflow-y-auto pr-1">
-                      {approvedWatchers.map((app) => {
-                        const rDef = ROLE_DEFINITIONS[app.roleKey] || ROLE_DEFINITIONS.watcher;
-                        return (
-                          <button
-                            key={app.id}
-                            type="button"
-                            onClick={() => handleEnterAsApproved(app)}
-                            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#09090b] hover:bg-[#16161b] border border-[#222227] hover:border-zinc-600 text-left transition cursor-pointer"
-                          >
-                            <span className="text-xs font-extrabold text-white">
-                              {app.nickname}
-                            </span>
-                            <span
-                              className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${rDef.badgeClass}`}
-                            >
-                              {rDef.shortLabel}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </form>
-            )}
-
-            {/* ВКЛАДКА 2: ФОРМА ЗАЯВКИ (1 ПОЛЕ) */}
-            {authTab === 'apply' && (
-              <div>
-                {currentSubmittedApp ? (
-                  <div className="bg-[#09090b] border border-[#222227] rounded-2xl p-5 space-y-4">
-                    <div className="flex items-center gap-3">
-                      <div
-                        className={`w-10 h-10 rounded-xl flex items-center justify-center ${
-                          currentSubmittedApp.status === 'approved'
-                            ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                            : currentSubmittedApp.status === 'rejected'
-                            ? 'bg-red-500/15 text-red-400 border border-red-500/30'
-                            : 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
-                        }`}
-                      >
-                        {currentSubmittedApp.status === 'approved' ? (
-                          <Icons.CheckMark className="w-5 h-5" />
-                        ) : currentSubmittedApp.status === 'rejected' ? (
-                          <Icons.CloseCross className="w-5 h-5" />
-                        ) : (
-                          <Icons.BellAlert className="w-5 h-5" />
-                        )}
-                      </div>
-                      <div>
-                        <h3 className="text-sm font-extrabold text-white">
-                          {currentSubmittedApp.status === 'approved'
-                            ? 'Доступ одобрен'
-                            : currentSubmittedApp.status === 'rejected'
-                            ? 'Заявка отклонена'
-                            : 'Заявка отправлена'}
-                        </h3>
-                        <p className="text-xs text-zinc-400 mt-0.5">
-                          <strong className="text-white">{currentSubmittedApp.nickname}</strong>
-                        </p>
-                      </div>
-                    </div>
-
-                    {currentSubmittedApp.status === 'approved' ? (
-                      <button
-                        type="button"
-                        onClick={() => handleEnterAsApproved(currentSubmittedApp)}
-                        className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs transition cursor-pointer"
-                      >
-                        Войти в портал
-                      </button>
-                    ) : (
-                      <div className="flex items-center justify-between pt-2 border-t border-[#222227] text-xs">
-                        <span className="text-zinc-500">Ожидайте одобрения</span>
-                        <button
-                          type="button"
-                          onClick={() => setSubmittedAppId(null)}
-                          className="text-zinc-300 hover:text-white underline cursor-pointer"
-                        >
-                          Подать другую
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <form onSubmit={handleApplicationSubmit} className="space-y-4">
-                    <div>
-                      <input
-                        type="text"
-                        required
-                        placeholder="Никнейм"
-                        value={applyNick}
-                        onChange={(e) => setApplyNick(e.target.value)}
-                        className="w-full px-4 py-3.5 rounded-xl bg-[#09090b] border border-[#222227] focus:border-[#ef4444] focus:outline-none text-sm text-white placeholder-zinc-600 transition"
-                      />
-                    </div>
-
-                    <button
-                      type="submit"
-                      className="w-full py-3.5 rounded-xl bg-white hover:bg-zinc-200 text-black font-black text-xs sm:text-sm transition-all cursor-pointer shadow-[0_0_25px_rgba(255,255,255,0.18)] active:scale-[0.99]"
-                    >
-                      Отправить заявку
-                    </button>
-                  </form>
-                )}
+          <main className="w-full max-w-md mx-auto lg:mx-0 lg:ml-auto">
+            <div className="hh-glass hh-login-card p-6 sm:p-8 anim-pop">
+              <div className="lg:hidden text-center mb-6">
+                <h1 className="hh-wordmark hh-wordmark-sm">
+                  HELPER <em>HUB</em>
+                </h1>
               </div>
-            )}
-          </div>
-        </main>
-      </div>
 
-        <div />
+              {/* ---- вход: ник + кнопка Telegram ---- */}
+              {(loginPhase === 'idle' || loginPhase === 'starting') && (
+                <form onSubmit={startTelegramLogin} className="space-y-5">
+                  <div className="text-center space-y-3">
+                    <span className="mx-auto w-16 h-16 rounded-3xl bg-white/[0.07] border border-white/12 flex items-center justify-center text-white">
+                      <Icons.Telegram className="w-8 h-8" />
+                    </span>
+                    <h2 className="text-xl font-black">Вход через Telegram</h2>
+                  </div>
+
+                  <div className="space-y-2">
+                    <input
+                      type="text"
+                      maxLength={24}
+                      placeholder="Ваш ник, например Panic"
+                      value={loginNick}
+                      onChange={(e) => {
+                        setLoginNick(e.target.value);
+                        setLoginError('');
+                      }}
+                      className={inputCls}
+                    />
+                    <p className="text-[11px] text-zinc-500 px-3 leading-relaxed">
+                      Впервые на сайте — введите ник. Уже входили раньше — оставьте поле пустым.
+                    </p>
+                    {loginError && <p className="text-xs text-[#ef4444] px-3 font-bold">{loginError}</p>}
+                  </div>
+
+                  <button type="submit" disabled={loginPhase === 'starting'} className={pillBtn}>
+                    {loginPhase === 'starting' ? (
+                      <Icons.Spinner className="w-4 h-4" />
+                    ) : (
+                      <Icons.Telegram className="w-4 h-4" />
+                    )}
+                    Войти через Telegram
+                  </button>
+                </form>
+              )}
+
+              {/* ---- ждём подтверждения в боте ---- */}
+              {loginPhase === 'wait' && (
+                <div className="space-y-5 text-center">
+                  <span className="mx-auto w-16 h-16 rounded-3xl bg-white/[0.07] border border-white/12 flex items-center justify-center text-white">
+                    <Icons.Spinner className="w-7 h-7" />
+                  </span>
+                  <div className="space-y-1.5">
+                    <h2 className="text-xl font-black">Ждём Telegram</h2>
+                    <p className="text-xs text-zinc-400 leading-relaxed">
+                      Нажмите «Start» в боте — сайт откроется автоматически.
+                    </p>
+                  </div>
+                  <a href={loginLink} target="_blank" rel="noreferrer" className={pillBtn}>
+                    <Icons.Telegram className="w-4 h-4" />
+                    Открыть Telegram
+                  </a>
+                  <button type="button" onClick={() => resetLogin()} className={ghostBtn}>
+                    Отмена
+                  </button>
+                  {loginError && <p className="text-xs text-[#ef4444] font-bold">{loginError}</p>}
+                </div>
+              )}
+
+              {/* ---- бот узнал человека: просим ник ---- */}
+              {loginPhase === 'need_nick' && (
+                <form onSubmit={submitLoginNick} className="space-y-5 text-center">
+                  <Avatar user={{ avatar: loginAvatar, nickname: loginName || loginNick }} size="xl" className="mx-auto" />
+                  <div className="space-y-1.5">
+                    <h2 className="text-xl font-black">{loginName ? `Привет, ${loginName}!` : 'Привет!'}</h2>
+                    <p className="text-xs text-zinc-400">Аватарка получена. Осталось выбрать ник на сайте.</p>
+                  </div>
+                  <div className="space-y-2 text-left">
+                    <input
+                      autoFocus
+                      type="text"
+                      required
+                      maxLength={24}
+                      placeholder="Panic, Lana, Temich…"
+                      value={loginNick}
+                      onChange={(e) => {
+                        setLoginNick(e.target.value);
+                        setLoginError('');
+                      }}
+                      className={inputCls}
+                    />
+                    {loginError && <p className="text-xs text-[#ef4444] px-3 font-bold">{loginError}</p>}
+                  </div>
+                  <button type="submit" disabled={nickBusy || loginNick.trim().length < 2} className={pillBtn}>
+                    {nickBusy ? <Icons.Spinner className="w-4 h-4" /> : <Icons.ArrowRight className="w-4 h-4" />}
+                    Продолжить
+                  </button>
+                </form>
+              )}
+
+              {/* ---- заявка ждёт одобрения ---- */}
+              {loginPhase === 'pending' && (
+                <div className="space-y-5 text-center">
+                  <Avatar user={{ avatar: loginAvatar, nickname: loginName }} size="xl" className="mx-auto" />
+                  <div className="space-y-1.5">
+                    <h2 className="text-xl font-black">Заявка отправлена</h2>
+                    <p className="text-xs text-zinc-400 leading-relaxed">
+                      <strong className="text-white">{loginName}</strong>, ждём одобрения. Окно обновится само, а бот
+                      напишет вам в Telegram.
+                    </p>
+                  </div>
+                  <a href={botUrl} target="_blank" rel="noreferrer" className={pillBtn}>
+                    <Icons.Telegram className="w-4 h-4" />
+                    Перейти в Telegram
+                  </a>
+                  <button type="button" onClick={() => resetLogin()} className={ghostBtn}>
+                    Назад
+                  </button>
+                </div>
+              )}
+
+              {/* ---- заявка отклонена ---- */}
+              {loginPhase === 'rejected' && (
+                <div className="space-y-5 text-center">
+                  <span className="mx-auto w-16 h-16 rounded-3xl bg-[#ef4444]/12 border border-[#ef4444]/30 text-[#ef4444] flex items-center justify-center">
+                    <Icons.CloseCross className="w-7 h-7" />
+                  </span>
+                  <div className="space-y-1.5">
+                    <h2 className="text-xl font-black">Заявка отклонена</h2>
+                    <p className="text-xs text-zinc-400">Обратитесь к главному следящему за хелперами.</p>
+                  </div>
+                  <button type="button" onClick={() => resetLogin(false)} className={ghostBtn}>
+                    Назад
+                  </button>
+                </div>
+              )}
+            </div>
+          </main>
+        </div>
 
         {toast && (
-          <div className="anim-toast fixed bottom-5 right-5 z-50 bg-[#111114] border border-[#222227] text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2.5 text-xs">
-            <span className="w-2 h-2 rounded-full bg-[#ef4444]" />
+          <div className="anim-toast fixed bottom-5 right-5 z-50 hh-pill text-white px-5 py-3 rounded-full flex items-center gap-2.5 text-xs">
+            <span className={`w-2 h-2 rounded-full ${toast.variant === 'error' ? 'bg-[#ef4444]' : 'bg-emerald-400'}`} />
             {toast.text}
           </div>
         )}
@@ -2313,6 +1982,7 @@ export default function App() {
     {
       heading: 'УПРАВЛЕНИЕ',
       items: [
+        { id: 'admins', label: 'Состав администрации', icon: Icons.AdminTeam },
         {
           id: 'access',
           label: 'Заявки и роли',
@@ -2354,13 +2024,6 @@ export default function App() {
     { value: 'Устный', label: 'Устный выговор', icon: Icons.BellAlert }
   ];
 
-  const reprimandDaysOptions = [
-    { value: 3, label: '3 дня', icon: Icons.ClockTimer },
-    { value: 5, label: '5 дней', icon: Icons.ClockTimer },
-    { value: 7, label: '7 дней', icon: Icons.ClockTimer },
-    { value: 14, label: '14 дней', icon: Icons.ClockTimer }
-  ];
-
   const staffRoleOptions = [
     { value: 'watcher', label: 'Следящий за хелперами', icon: Icons.TeamRoster },
     { value: 'head', label: 'Главный следящий за хелперами', icon: Icons.CrownWatcher },
@@ -2370,8 +2033,7 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#09090b] text-white flex relative font-sans selection:bg-[#ef4444] selection:text-white">
-      <TopographyBackground lineColor="#27272a" levels={16} speed={0.85} scale={1.05} peak={1.1} />
+    <div className="min-h-screen text-white flex relative font-sans selection:bg-[#ef4444] selection:text-white">
 
       {mobileMenuOpen && (
         <div
@@ -2454,10 +2116,13 @@ export default function App() {
 
         {/* Нижняя карточка профиля */}
         <div className="p-4 border-t border-[#222227] bg-[#09090b]/90 space-y-3">
-          <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-[#111114] border border-[#222227]">
-            <span className="text-xs font-extrabold text-zinc-300">Выйти</span>
+          <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl bg-white/[0.05] border border-white/10">
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Avatar user={session} size="sm" />
+              <span className="text-xs font-extrabold text-zinc-200 truncate">{session.nickname}</span>
+            </span>
             <button
-              onClick={() => setSession(null)}
+              onClick={requestLogout}
               className="p-1.5 rounded-lg text-zinc-400 hover:text-[#ef4444] hover:bg-white/[0.05] transition cursor-pointer shrink-0"
             >
               <Icons.LogoutDoor className="w-4 h-4" />
@@ -2488,7 +2153,7 @@ export default function App() {
             <nav className="hidden xl:flex items-center gap-1">
               {navGroups.flatMap((g) => g.items).map((item) => {
                 const isActive = activeTab === item.id;
-                const short = { dashboard: 'Главная', roster: 'Состав', reprimands: 'Выговоры', promotions: 'Повышения', access: 'Заявки', notes_logs: 'Логи' }[item.id] || item.label;
+                const short = { dashboard: 'Главная', roster: 'Состав', reprimands: 'Выговоры', promotions: 'Повышения', access: 'Заявки', notes_logs: 'Логи', admins: 'Администрация' }[item.id] || item.label;
                 return (
                   <button
                     key={item.id}
@@ -2509,8 +2174,11 @@ export default function App() {
             </nav>
 
             <div className="flex items-center gap-2">
+              <div className="hidden sm:flex items-center gap-2 pl-1 pr-3.5 py-1 rounded-full bg-white/[0.06] border border-white/10">
+                <Avatar user={session} size="sm" />
+                <span className="text-xs font-extrabold max-w-[110px] truncate">{session.nickname}</span>
+              </div>
               <span
-                title={syncStatus === 'saved' ? 'Сохранено' : syncStatus === 'offline' ? 'Нет связи с сервером' : 'Сохраняю...'}
                 className="flex items-center px-1.5"
               >
                 <span
@@ -2520,7 +2188,6 @@ export default function App() {
                 />
               </span>
               <button
-                title="Экспорт / бэкап"
                 onClick={() => setShowCloudflareModal(true)}
                 className="p-2.5 rounded-full bg-white/[0.06] hover:bg-white/10 text-zinc-200 cursor-pointer"
               >
@@ -2528,8 +2195,7 @@ export default function App() {
               </button>
               <div className="flex items-center rounded-full bg-white/[0.06] border border-white/10">
                 <button
-                  title="Выйти"
-                  onClick={() => setSession(null)}
+                  onClick={requestLogout}
                   className="p-2.5 rounded-full hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer"
                 >
                   <Icons.LogoutDoor className="w-4 h-4" />
@@ -2655,7 +2321,7 @@ export default function App() {
                           </div>
                         </div>
                         <button
-                          onClick={() => handleRemoveReprimand(rep)}
+                          onClick={() => requestRemoveReprimand(rep)}
                           className="shrink-0 px-3.5 py-2 rounded-xl bg-[#ef4444] hover:bg-red-500 text-white text-xs font-extrabold transition cursor-pointer"
                         >
                           Снять
@@ -2678,7 +2344,7 @@ export default function App() {
                           </div>
                         </div>
                         <button
-                          onClick={() => handlePromoteHelper(h)}
+                          onClick={() => requestPromote(h)}
                           className="shrink-0 px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-extrabold transition cursor-pointer"
                         >
                           Повысить
@@ -2879,7 +2545,7 @@ export default function App() {
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  handleDeleteHelper(helper);
+                                  requestDeleteHelper(helper);
                                 }}
                                 className="p-1.5 rounded-lg bg-[#18181d] hover:bg-[#ef4444]/20 border border-[#222227] text-zinc-400 hover:text-[#ef4444] transition cursor-pointer"
                               >
@@ -2929,7 +2595,10 @@ export default function App() {
                             <Icons.FileDossier className="w-3.5 h-3.5" />
                             Заметки ({helper.notes?.length || 0})
                           </span>
-                          <span className="text-white font-bold">Открыть досье &rarr;</span>
+                          <span className="text-white font-bold inline-flex items-center gap-1.5">
+                            Открыть досье
+                            <Icons.ArrowRight className="w-3.5 h-3.5" />
+                          </span>
                         </div>
                       </div>
                     );
@@ -2960,11 +2629,12 @@ export default function App() {
                   <EmptyState title="Активных выговоров нет" hint="Выданные выговоры и их таймеры появятся здесь." />
                 ) : (
                   activeReprimands.map((rep) => {
-                    const msLeft = rep.expiresAt - nowTs;
-                    const isExpired = msLeft <= 0;
-                    const total = Math.max(1, rep.expiresAt - rep.issuedAt);
+                    const permanent = !rep.expiresAt; // выговор без таймера
+                    const msLeft = permanent ? 0 : rep.expiresAt - nowTs;
+                    const isExpired = !permanent && msLeft <= 0;
+                    const total = permanent ? 1 : Math.max(1, rep.expiresAt - rep.issuedAt);
                     const elapsed = Math.min(total, Math.max(0, nowTs - rep.issuedAt));
-                    const percent = Math.round((elapsed / total) * 100);
+                    const percent = permanent ? 0 : Math.round((elapsed / total) * 100);
 
                     return (
                       <div
@@ -2986,10 +2656,15 @@ export default function App() {
                                     : 'bg-white/[0.07] text-zinc-200 border border-white/15'
                                 }`}
                               >
-                                {rep.type} ({rep.durationDays} дн.)
+                                {rep.type} ({fmtDuration(repDuration(rep))})
                               </span>
 
-                              {isExpired ? (
+                              {permanent ? (
+                                <span className="px-3 py-1.5 rounded-full bg-white/[0.07] border border-white/12 text-zinc-200 text-[10px] font-black uppercase inline-flex items-center gap-1.5">
+                                  <Icons.Infinity className="w-3.5 h-3.5" />
+                                  Без таймера
+                                </span>
+                              ) : isExpired ? (
                                 <span className="px-3 py-1 rounded-full bg-[#ef4444] text-white text-[10px] font-black uppercase animate-pulse">
                                   СРОК ИСТЁК — СНЯТЬ
                                 </span>
@@ -3002,22 +2677,38 @@ export default function App() {
 
                             <div className="flex flex-wrap items-center gap-4 text-[11px] text-zinc-400 pt-1">
                               <span>Выдан: {formatDateTime(rep.issuedAt)}</span>
-                              <span>Снятие: {formatDateTime(rep.expiresAt)}</span>
+                              <span>Снятие: {permanent ? 'вручную' : formatDateTime(rep.expiresAt)}</span>
                               <span>Выдал: {rep.issuedBy}</span>
                             </div>
                           </div>
 
                           <div className="flex items-center gap-2 shrink-0">
-                            {!isExpired && isHeadOrAbove && (
+                            {isHeadOrAbove && (
                               <button
-                                onClick={() => handleSimulateExpire(rep.id)}
+                                onClick={() =>
+                                  setTimerEdit({
+                                    rep,
+                                    tm: permanent
+                                      ? { ...DEFAULT_TIMER }
+                                      : { ...DEFAULT_TIMER, noTimer: false, customOn: true, customValue: String(Math.max(1, Math.round((repDuration(rep) || DAY_MS) / HOUR_MS))), customUnit: 'hours' }
+                                  })
+                                }
+                                className="px-3 py-2.5 rounded-xl bg-[#18181d] hover:bg-[#222228] border border-[#222227] text-[11px] font-semibold text-zinc-400 hover:text-white transition cursor-pointer inline-flex items-center gap-1.5"
+                              >
+                                <Icons.ClockTimer className="w-3.5 h-3.5" />
+                                Таймер
+                              </button>
+                            )}
+                            {!permanent && !isExpired && isHeadOrAbove && (
+                              <button
+                                onClick={() => requestExpireReprimand(rep)}
                                 className="px-3 py-2.5 rounded-xl bg-[#18181d] hover:bg-[#222228] border border-[#222227] text-[11px] font-semibold text-zinc-400 hover:text-white transition cursor-pointer"
                               >
                                 Завершить срок
                               </button>
                             )}
                             <button
-                              onClick={() => handleRemoveReprimand(rep)}
+                              onClick={() => requestRemoveReprimand(rep)}
                               className={`px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer ${
                                 isExpired
                                   ? 'bg-[#ef4444] hover:bg-red-500 text-white'
@@ -3030,14 +2721,16 @@ export default function App() {
                           </div>
                         </div>
 
-                        <div className="mt-4 h-1.5 w-full rounded-full bg-[#09090b] overflow-hidden">
-                          <div
-                            className={`h-full transition-all duration-500 ${
-                              isExpired ? 'bg-[#ef4444]' : 'bg-white'
-                            }`}
-                            style={{ width: `${percent}%` }}
-                          />
-                        </div>
+                        {!permanent && (
+                          <div className="mt-4 h-1.5 w-full rounded-full bg-[#09090b] overflow-hidden">
+                            <div
+                              className={`h-full transition-all duration-500 ${
+                                isExpired ? 'bg-[#ef4444]' : 'bg-white'
+                              }`}
+                              style={{ width: `${percent}%` }}
+                            />
+                          </div>
+                        )}
                       </div>
                     );
                   })
@@ -3116,7 +2809,7 @@ export default function App() {
 
                               <button
                                 type="button"
-                                onClick={() => handleDeleteHelper(helper)}
+                                onClick={() => requestDeleteHelper(helper)}
                                 className="p-1.5 rounded-lg bg-[#18181d] hover:bg-[#ef4444]/20 border border-[#222227] text-zinc-400 hover:text-[#ef4444] transition cursor-pointer"
                               >
                                 <Icons.TrashBin className="w-3.5 h-3.5" />
@@ -3154,7 +2847,7 @@ export default function App() {
                           </button>
 
                           <button
-                            onClick={() => handlePromoteHelper(helper)}
+                            onClick={() => requestPromote(helper)}
                             className={`px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer ${
                               isReady
                                 ? 'bg-emerald-500 hover:bg-emerald-400 text-black'
@@ -3169,6 +2862,80 @@ export default function App() {
                     );
                   })}
                 </div>
+              )}
+            </div>
+          )}
+
+          {/* ============================================================== */}
+          {/* ВКЛАДКА: СОСТАВ АДМИНИСТРАЦИИ                                  */}
+          {/* ============================================================== */}
+          {activeTab === 'admins' && (
+            <div className="space-y-6">
+              <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-4">
+                  <span className="w-12 h-12 rounded-2xl bg-white/[0.07] border border-white/12 flex items-center justify-center">
+                    <Icons.AdminTeam className="w-6 h-6" />
+                  </span>
+                  <h2 className="text-2xl font-black text-white">Состав администрации</h2>
+                </div>
+                <span className="px-4 py-2 rounded-full bg-white/[0.07] border border-white/10 text-xs font-extrabold text-zinc-200 self-start sm:self-auto">
+                  Всего: {approvedWatchers.length}
+                </span>
+              </div>
+
+              {approvedWatchers.length === 0 ? (
+                <EmptyState title="Пока никого нет" hint="Люди появятся здесь после входа через Telegram и одобрения заявки." />
+              ) : (
+                ['supreme', 'head', 'watcher'].map((roleKey) => {
+                  const group = approvedWatchers.filter((u) => u.roleKey === roleKey);
+                  if (group.length === 0) return null;
+                  const rDef = ROLE_DEFINITIONS[roleKey];
+                  const RoleIcon = roleKey === 'supreme' ? Icons.EyeSupreme : roleKey === 'head' ? Icons.CrownWatcher : Icons.TeamRoster;
+                  return (
+                    <section key={roleKey} className="space-y-3">
+                      <h3 className="px-1 flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-zinc-500">
+                        <RoleIcon className="w-3.5 h-3.5" />
+                        {rDef.label} · {group.length}
+                      </h3>
+                      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                        {group.map((u) => (
+                          <div key={u.id} className="rounded-[18px] p-5 flex flex-col items-center text-center gap-3.5">
+                            <Avatar user={u} size="xl" />
+                            <div className="min-w-0 max-w-full">
+                              <div className="text-lg font-black text-white truncate">{u.nickname}</div>
+                              <span className={`inline-block mt-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${rDef.badgeClass}`}>
+                                {rDef.shortLabel}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 w-full">
+                              {u.username ? (
+                                <a
+                                  href={`https://t.me/${u.username}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="flex-1 py-2.5 rounded-full bg-white hover:bg-zinc-200 text-black text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                                >
+                                  <Icons.Telegram className="w-4 h-4" />
+                                  Написать
+                                </a>
+                              ) : (
+                                <span className="flex-1 py-2.5 rounded-full bg-white/[0.05] border border-white/10 text-[11px] font-bold text-zinc-500 inline-flex items-center justify-center">
+                                  Ник Telegram скрыт
+                                </span>
+                              )}
+                              {u.id === session.id && (
+                                <span className="px-3 py-2.5 rounded-full bg-white/[0.07] border border-white/10 text-[10px] font-black uppercase text-zinc-300">
+                                  Вы
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10px] text-zinc-500">В портале с {formatDateShort(u.createdAt)}</div>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  );
+                })
               )}
             </div>
           )}
@@ -3195,10 +2962,14 @@ export default function App() {
                       key={app.id}
                       className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
                     >
-                      <div>
-                        <div className="text-base font-extrabold text-white">{app.nickname}</div>
-                        <div className="text-[11px] text-zinc-400 mt-1">
-                          {formatDateTime(app.createdAt)}
+                      <div className="flex items-center gap-3.5">
+                        <Avatar user={app} size="lg" />
+                        <div>
+                          <div className="text-base font-extrabold text-white">{app.nickname}</div>
+                          <div className="text-[11px] text-zinc-400 mt-1">
+                            {app.username ? `@${app.username} · ` : ''}
+                            {formatDateTime(app.createdAt)}
+                          </div>
                         </div>
                       </div>
 
@@ -3229,7 +3000,7 @@ export default function App() {
                         )}
 
                         <button
-                          onClick={() => handleAppDecision(app, 'rejected')}
+                          onClick={() => requestRejectApp(app)}
                           className="px-3.5 py-2.5 rounded-xl bg-[#09090b] hover:bg-red-950/50 border border-[#222227] text-zinc-400 hover:text-[#ef4444] font-bold text-xs transition cursor-pointer"
                         >
                           Отклонить
@@ -3259,6 +3030,7 @@ export default function App() {
                             className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                           >
                             <div className="flex items-center gap-3">
+                              <Avatar user={staff} size="md" />
                               <span className="text-sm font-extrabold text-white">
                                 {staff.nickname}
                               </span>
@@ -3280,7 +3052,7 @@ export default function App() {
                                 </div>
 
                                 <button
-                                  onClick={() => handleRevokeStaff(staff)}
+                                  onClick={() => requestRevokeStaff(staff)}
                                   className="px-3 py-2.5 rounded-xl bg-[#18181d] hover:bg-[#ef4444]/20 border border-[#222227] text-xs font-bold text-zinc-400 hover:text-[#ef4444] transition cursor-pointer"
                                 >
                                   Забрать доступ
@@ -3467,14 +3239,15 @@ export default function App() {
               </div>
 
               <button
-                onClick={() => handlePromoteHelper(selectedHelper)}
+                onClick={() => requestPromote(selectedHelper)}
                 className="p-3.5 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-left transition cursor-pointer"
               >
                 <div className="text-[10px] font-bold uppercase text-emerald-400">
                   Повысить ранг
                 </div>
-                <div className="text-xs font-bold text-white mt-1">
-                  {selectedHelper.rank === 'Хелпер' ? 'До Мл. Адм' : 'Сбросить 7 дн.'} &rarr;
+                <div className="text-xs font-bold text-white mt-1 inline-flex items-center gap-1.5">
+                  {selectedHelper.rank === 'Хелпер' ? 'До Мл. Адм' : 'Сбросить 7 дн.'}
+                  <Icons.ArrowRight className="w-3.5 h-3.5" />
                 </div>
               </button>
 
@@ -3488,7 +3261,10 @@ export default function App() {
                 <div className="text-[10px] font-bold uppercase text-[#ef4444]">
                   Выдать выговор
                 </div>
-                <div className="text-xs font-bold text-white mt-1">Запустить таймер &rarr;</div>
+                <div className="text-xs font-bold text-white mt-1 inline-flex items-center gap-1.5">
+                  Запустить таймер
+                  <Icons.ArrowRight className="w-3.5 h-3.5" />
+                </div>
               </button>
             </div>
 
@@ -3505,6 +3281,31 @@ export default function App() {
                       {d} дн.
                     </button>
                   ))}
+                  <input
+                    type="number"
+                    min="0"
+                    max="365"
+                    placeholder="свои"
+                    value={customDays}
+                    onChange={(e) => setCustomDays(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && customDays !== '') {
+                        handleSetHelperDays(selectedHelper.id, Math.min(365, Math.max(0, Number(customDays) || 0)));
+                        setCustomDays('');
+                      }
+                    }}
+                    className="w-16 px-2.5 py-1 rounded-lg bg-[#09090b] border border-white/10 focus:border-zinc-400 focus:outline-none text-zinc-200 font-mono text-[11px]"
+                  />
+                  <button
+                    disabled={customDays === ''}
+                    onClick={() => {
+                      handleSetHelperDays(selectedHelper.id, Math.min(365, Math.max(0, Number(customDays) || 0)));
+                      setCustomDays('');
+                    }}
+                    className="p-1.5 rounded-lg bg-white text-black disabled:opacity-30 cursor-pointer"
+                  >
+                    <Icons.CheckMark className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
             )}
@@ -3580,7 +3381,7 @@ export default function App() {
                       </div>
                       {isHeadOrAbove && (
                         <button
-                          onClick={() => handleDeleteNote(selectedHelper.id, note.id)}
+                          onClick={() => requestDeleteNote(selectedHelper.id, note.id)}
                           className="text-zinc-600 hover:text-[#ef4444] p-1 transition cursor-pointer"
                         >
                           <Icons.TrashBin className="w-4 h-4" />
@@ -3595,7 +3396,7 @@ export default function App() {
             {isHeadOrAbove && (
               <div className="pt-2 border-t border-[#222227] flex justify-end">
                 <button
-                  onClick={() => handleDeleteHelper(selectedHelper)}
+                  onClick={() => requestDeleteHelper(selectedHelper)}
                   className="text-xs text-zinc-500 hover:text-[#ef4444] flex items-center gap-1.5 transition cursor-pointer"
                 >
                   <Icons.TrashBin className="w-3.5 h-3.5" />
@@ -3612,7 +3413,7 @@ export default function App() {
       {/* ==================================================================== */}
       {showAddHelperModal && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#111114] border border-[#222227] rounded-[22px] max-w-md w-full p-6 space-y-5 shadow-2xl anim-pop">
+          <div className="bg-[#111114] border border-[#222227] rounded-[22px] max-w-md w-full max-h-[92vh] overflow-y-auto p-6 space-y-5 shadow-2xl anim-pop">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-black text-white">Добавить хелпера</h3>
               <button
@@ -3739,28 +3540,22 @@ export default function App() {
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold uppercase text-zinc-400 mb-1.5">
-                    Тип
-                  </label>
-                  <TacticalSelect
-                    value={newRep.type}
-                    onChange={(val) => setNewRep({ ...newRep, type: val })}
-                    options={reprimandTypeOptions}
-                  />
-                </div>
+              <div>
+                <label className="block text-[11px] font-bold uppercase text-zinc-400 mb-1.5">
+                  Тип
+                </label>
+                <TacticalSelect
+                  value={newRep.type}
+                  onChange={(val) => setNewRep({ ...newRep, type: val })}
+                  options={reprimandTypeOptions}
+                />
+              </div>
 
-                <div>
-                  <label className="block text-[11px] font-bold uppercase text-zinc-400 mb-1.5">
-                    Срок (дней)
-                  </label>
-                  <TacticalSelect
-                    value={newRep.days}
-                    onChange={(val) => setNewRep({ ...newRep, days: Number(val) })}
-                    options={reprimandDaysOptions}
-                  />
-                </div>
+              <div>
+                <label className="block text-[11px] font-bold uppercase text-zinc-400 mb-2">
+                  Таймер
+                </label>
+                <TimerPicker value={newRep.timer} onChange={(timer) => setNewRep({ ...newRep, timer })} />
               </div>
 
               <div>
@@ -3852,10 +3647,17 @@ export default function App() {
               <div className="flex items-center justify-between pt-2 border-t border-[#222227]">
                 <span className="text-[11px] text-zinc-500">Очистить всю базу:</span>
                 <button
-                  onClick={() => {
-                    setData(createInitialState());
-                    showToast('База очищена');
-                  }}
+                  onClick={() =>
+                    ask({
+                      title: 'Очистить всю базу?',
+                      text: 'Хелперы, выговоры, заметки и журнал будут удалены для всех. Лучше сначала сделать экспорт.',
+                      confirmLabel: 'Очистить всё',
+                      onConfirm: () => {
+                        setData(createInitialState());
+                        showToast('База очищена');
+                      }
+                    })
+                  }
                   className="text-xs font-bold text-[#ef4444] hover:underline cursor-pointer"
                 >
                   Очистить всё
@@ -3866,13 +3668,57 @@ export default function App() {
         </div>
       )}
 
+      {/* ==================================================================== */}
+      {/* МОДАЛКА: ИЗМЕНИТЬ ТАЙМЕР ВЫГОВОРА                                    */}
+      {/* ==================================================================== */}
+      {timerEdit && (
+        <div
+          onClick={() => setTimerEdit(null)}
+          className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 anim-fade"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#111114] border border-[#222227] rounded-[22px] max-w-md w-full p-6 space-y-5 shadow-2xl anim-pop"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-black text-white">Таймер выговора</h3>
+                <p className="text-xs text-zinc-400 mt-1">{timerEdit.rep.helperNickname}</p>
+              </div>
+              <button
+                onClick={() => setTimerEdit(null)}
+                className="p-1.5 rounded-xl bg-[#18181d] text-zinc-400 hover:text-white cursor-pointer"
+              >
+                <Icons.CloseCross className="w-5 h-5" />
+              </button>
+            </div>
+            <TimerPicker value={timerEdit.tm} onChange={(tm) => setTimerEdit({ ...timerEdit, tm })} />
+            <p className="text-[11px] text-zinc-500">Новый таймер начнёт отсчёт с этой минуты.</p>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setTimerEdit(null)}
+                className="flex-1 py-3 rounded-full bg-white/[0.07] border border-white/10 text-xs font-extrabold text-zinc-300 cursor-pointer"
+              >
+                Отмена
+              </button>
+              <button
+                type="button"
+                onClick={handleApplyTimerEdit}
+                className="flex-1 py-3 rounded-full bg-white hover:bg-zinc-200 text-black text-xs font-extrabold cursor-pointer"
+              >
+                Сохранить
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ConfirmDialog cfg={confirmCfg} onClose={() => setConfirmCfg(null)} />
+
       {toast && (
-        <div className="anim-toast fixed bottom-5 right-5 z-50 bg-[#111114] border border-[#222227] text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2.5 text-xs">
-          <span
-            className={`w-2 h-2 rounded-full ${
-              toast.variant === 'error' ? 'bg-[#ef4444]' : 'bg-emerald-400'
-            }`}
-          />
+        <div className="anim-toast fixed bottom-5 right-5 z-[90] hh-pill text-white px-5 py-3 rounded-full flex items-center gap-2.5 text-xs">
+          <span className={`w-2 h-2 rounded-full ${toast.variant === 'error' ? 'bg-[#ef4444]' : 'bg-emerald-400'}`} />
           {toast.text}
         </div>
       )}
