@@ -1,0 +1,6 @@
+name = "helper-hub"
+compatibility_date = "2026-03-01"
+
+[pages_build]
+command = "npm run build"
+output_dir = "dist"
