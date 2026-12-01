@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
+import { buildReport } from './xlsx-export.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -511,6 +512,27 @@ app.put('/api/state', auth(), (req, res) => {
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: 'write failed' });
+  }
+});
+
+// Excel: вся информация (хелперы, выговоры, заметки, администрация, журнал) красивыми таблицами
+app.get('/api/export.xlsx', auth('head'), (req, res) => {
+  try {
+    const tz = Number.parseInt(String(req.query.tz || '0'), 10);
+    const buf = buildReport({
+      data: store.data || {},
+      users: db.users,
+      tzOffsetMin: Number.isFinite(tz) ? Math.max(-840, Math.min(840, tz)) : 0
+    });
+    res.set({
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="helper-hub-${new Date().toISOString().slice(0, 10)}.xlsx"`,
+      'Cache-Control': 'no-store'
+    });
+    res.send(buf);
+  } catch (e) {
+    console.error('xlsx failed', e);
+    res.status(500).json({ error: 'export_failed' });
   }
 });
 

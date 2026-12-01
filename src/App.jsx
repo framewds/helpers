@@ -1902,6 +1902,25 @@ export default function App() {
       onConfirm: () => handleAppDecision(appItem, 'rejected')
     });
 
+  const handleExportXlsx = async () => {
+    try {
+      const r = await fetch(`/api/export.xlsx?tz=${new Date().getTimezoneOffset()}`, {
+        cache: 'no-store',
+        headers: AUTH_TOKEN ? { Authorization: `Bearer ${AUTH_TOKEN}` } : {}
+      });
+      if (!r.ok) throw new Error(String(r.status));
+      const url = URL.createObjectURL(await r.blob());
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `helper-hub-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+      showToast('Excel-таблица скачана');
+    } catch {
+      showToast('Не удалось собрать Excel — попробуйте ещё раз', 'error');
+    }
+  };
+
   const handleExportJson = () => {
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -2879,6 +2898,15 @@ export default function App() {
                       className="pl-9 pr-4 py-2.5 rounded-xl bg-[#09090b] border border-[#222227] focus:border-zinc-500 focus:outline-none text-xs text-white placeholder-zinc-600"
                     />
                   </div>
+                  {isHeadOrAbove && (
+                    <button
+                      onClick={handleExportXlsx}
+                      className="px-4 py-2.5 rounded-xl bg-[#18181d] hover:bg-[#222228] border border-[#222227] text-white font-extrabold text-xs flex items-center gap-2 transition cursor-pointer"
+                    >
+                      <Icons.Download className="w-4 h-4" />
+                      Excel
+                    </button>
+                  )}
                   <button
                     onClick={() => setShowAddHelperModal(true)}
                     className="px-4 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-black font-extrabold text-xs flex items-center gap-2 transition cursor-pointer"
@@ -4162,17 +4190,28 @@ export default function App() {
             </div>
 
             <div className="grid grid-cols-2 gap-3">
+              {isHeadOrAbove && (
+                <button
+                  onClick={handleExportXlsx}
+                  className="col-span-2 py-3 px-4 rounded-xl bg-white hover:bg-zinc-200 text-black font-extrabold text-xs transition cursor-pointer inline-flex items-center justify-center gap-2"
+                >
+                  <Icons.Download className="w-4 h-4" />
+                  Скачать всё в Excel (хелперы, выговоры, заметки, администрация, журнал)
+                </button>
+              )}
               <button
                 onClick={handleExportJson}
-                className="py-3 px-4 rounded-xl bg-white hover:bg-zinc-200 text-black font-extrabold text-xs transition cursor-pointer"
+                className="py-3 px-4 rounded-xl bg-[#18181d] hover:bg-[#222228] border border-[#222227] text-white font-bold text-xs transition cursor-pointer inline-flex items-center justify-center gap-2"
               >
+                <Icons.Download className="w-4 h-4" />
                 Экспорт базы (JSON)
               </button>
 
               <button
                 onClick={() => fileInputRef.current?.click()}
-                className="py-3 px-4 rounded-xl bg-[#18181d] hover:bg-[#222228] border border-[#222227] text-white font-bold text-xs transition cursor-pointer"
+                className="py-3 px-4 rounded-xl bg-[#18181d] hover:bg-[#222228] border border-[#222227] text-white font-bold text-xs transition cursor-pointer inline-flex items-center justify-center gap-2"
               >
+                <Icons.Upload className="w-4 h-4" />
                 Импорт базы (JSON)
               </button>
               <input
