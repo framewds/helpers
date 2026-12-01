@@ -1939,19 +1939,15 @@ export default function App() {
             <div className="w-9 h-9 rounded-xl bg-[#111114] border border-[#222227] flex items-center justify-center shadow-lg">
               <Icons.LogoMark />
             </div>
-            <span className="font-black tracking-wider text-base uppercase">HELPER HUB</span>
           </div>
         </header>
 
         {/* Центральная карточка входа */}
         <main className="relative z-10 max-w-md w-full mx-auto my-auto py-8">
           <div className="bg-[#111114]/95 backdrop-blur-md border border-[#222227] rounded-[20px] p-6 sm:p-8 shadow-[0_24px_60px_rgba(0,0,0,0.85)]">
-            <div className="text-center mb-6">
-              <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-                Вход в{' '}
-                <span className="inline-block border-b-[3px] border-[#ef4444] pb-0.5">
-                  HELPER HUB
-                </span>
+            <div className="text-center mb-7">
+              <h1 className="hh-wordmark hh-wordmark-sm" data-t="HELPER HUB">
+                HELPER <em>HUB</em>
               </h1>
             </div>
 
@@ -1967,7 +1963,7 @@ export default function App() {
                 }`}
               >
                 <Icons.AccessGate className="w-3.5 h-3.5" />
-                Вход по коду
+                Вход
               </button>
               <button
                 type="button"
@@ -1979,7 +1975,7 @@ export default function App() {
                 }`}
               >
                 <Icons.TeamRoster className="w-3.5 h-3.5" />
-                Оставить заявку
+                Заявка
               </button>
             </div>
 
@@ -1987,9 +1983,6 @@ export default function App() {
             {authTab === 'code' && (
               <form onSubmit={handleCodeSubmit} className="space-y-4">
                 <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-2">
-                    Выберите вашу роль
-                  </label>
                   <div className="grid grid-cols-1 gap-2">
                     <button
                       type="button"
@@ -2054,13 +2047,10 @@ export default function App() {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-2">
-                    Секретный код доступа
-                  </label>
                   <input
                     type="password"
                     inputMode="numeric"
-                    placeholder="Введите код доступа..."
+                    placeholder="••••••"
                     value={secretCode}
                     onChange={(e) => {
                       setSecretCode(e.target.value);
@@ -2077,14 +2067,11 @@ export default function App() {
                   type="submit"
                   className="w-full py-3.5 rounded-xl bg-white hover:bg-zinc-200 text-black font-black text-xs sm:text-sm tracking-wide transition-all cursor-pointer shadow-[0_0_25px_rgba(255,255,255,0.18)] active:scale-[0.99]"
                 >
-                  Войти в панель
+                  Войти
                 </button>
 
                 {approvedWatchers.length > 0 && (
                   <div className="pt-4 mt-4 border-t border-[#222227]">
-                    <div className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 mb-2.5">
-                      Одобренные следящие
-                    </div>
                     <div className="space-y-2 max-h-36 overflow-y-auto pr-1">
                       {approvedWatchers.map((app) => {
                         const rDef = ROLE_DEFINITIONS[app.roleKey] || ROLE_DEFINITIONS.watcher;
@@ -2173,13 +2160,10 @@ export default function App() {
                 ) : (
                   <form onSubmit={handleApplicationSubmit} className="space-y-4">
                     <div>
-                      <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-2">
-                        Игровой никнейм *
-                      </label>
                       <input
                         type="text"
                         required
-                        placeholder="Введите игровой никнейм..."
+                        placeholder="Никнейм"
                         value={applyNick}
                         onChange={(e) => setApplyNick(e.target.value)}
                         className="w-full px-4 py-3.5 rounded-xl bg-[#09090b] border border-[#222227] focus:border-[#ef4444] focus:outline-none text-sm text-white placeholder-zinc-600 transition"
@@ -2199,10 +2183,7 @@ export default function App() {
           </div>
         </main>
 
-        {/* Чистый футер без лишнего подтекста */}
-        <footer className="relative z-10 text-center text-[11px] text-zinc-600">
-          HELPER HUB
-        </footer>
+        <div />
 
         {toast && (
           <div className="anim-toast fixed bottom-5 right-5 z-50 bg-[#111114] border border-[#222227] text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2.5 text-xs">
@@ -2333,12 +2314,10 @@ export default function App() {
             </button>
           </div>
 
-          <div className="space-y-7">
-            {navGroups.map((group) => (
+          <div className="space-y-5">
+            {navGroups.map((group, gi) => (
               <div key={group.heading}>
-                <div className="px-3 mb-2.5 text-[10px] font-bold tracking-[0.08em] text-zinc-500 uppercase">
-                  {group.heading}
-                </div>
+                {gi > 0 && <div className="h-px bg-[#222227] mx-2 mb-5" />}
                 <nav className="space-y-1">
                   {group.items.map((item) => {
                     const IconComp = item.icon;
@@ -2385,23 +2364,12 @@ export default function App() {
 
         {/* Нижняя карточка профиля */}
         <div className="p-4 border-t border-[#222227] bg-[#09090b]/90 space-y-3">
-          <div className="flex items-center justify-between px-1">
-            <span className="text-[10px] font-bold tracking-[0.08em] text-zinc-500 uppercase">
-              УРОВЕНЬ ДОСТУПА
-            </span>
-            <span
-              className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase ${currentRoleDef?.badgeClass}`}
-            >
-              РАНГ {currentRoleDef?.level}/3
-            </span>
-          </div>
-
           <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-[#111114] border border-[#222227]">
-            <div className="min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${currentRoleDef?.badgeClass}`}>
+                {isSupreme ? <Icons.EyeSupreme className="w-3.5 h-3.5" /> : <Icons.CrownWatcher className="w-3.5 h-3.5" />}
+              </span>
               <div className="text-xs font-extrabold text-white truncate">{session.nickname}</div>
-              <div className="text-[10px] text-zinc-400 truncate mt-0.5">
-                {currentRoleDef?.label}
-              </div>
             </div>
             <button
               onClick={() => setSession(null)}
@@ -2425,43 +2393,31 @@ export default function App() {
               <Icons.HomeGrid className="w-4 h-4" />
             </button>
 
-            <span className="text-sm font-extrabold text-white">{activeTitle}</span>
+            <span className="text-sm font-black text-white uppercase tracking-wider"><span className="text-[#ef4444]">/</span> {activeTitle}</span>
           </div>
 
           <div className="flex items-center gap-2.5">
             <span
-              title="Состояние синхронизации с сервером"
-              className="hidden sm:flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-wider text-zinc-500"
+              title={syncStatus === 'saved' ? 'Сохранено' : syncStatus === 'offline' ? 'Нет связи с сервером' : 'Сохраняю...'}
+              className="flex items-center px-2"
             >
               <span
-                className={`w-2 h-2 rounded-full ${
+                className={`w-2.5 h-2.5 rounded-full ${
                   syncStatus === 'saved'
-                    ? 'bg-emerald-400'
+                    ? 'bg-emerald-400 shadow-[0_0_10px_#34d399]'
                     : syncStatus === 'offline'
-                    ? 'bg-[#ef4444]'
+                    ? 'bg-[#ef4444] shadow-[0_0_10px_#ef4444]'
                     : 'bg-amber-400 animate-pulse'
                 }`}
               />
-              {syncStatus === 'saved' ? 'Сохранено' : syncStatus === 'offline' ? 'Офлайн' : 'Сохраняю'}
             </span>
             <button
+              title="Экспорт / бэкап"
               onClick={() => setShowCloudflareModal(true)}
-              className="px-3.5 py-2 rounded-xl bg-[#111114] hover:bg-[#17171c] border border-[#222227] hover:border-zinc-600 text-xs font-bold text-white transition flex items-center gap-2 cursor-pointer"
+              className="p-2.5 rounded-xl bg-[#111114] hover:bg-[#17171c] border border-[#222227] hover:border-[#ef4444] text-white transition cursor-pointer"
             >
               <Icons.CloudDeploy className="w-4 h-4 text-[#ef4444]" />
-              <span className="hidden sm:inline">Экспорт / Бэкап</span>
             </button>
-
-            <div
-              className={`hidden md:flex items-center gap-2 px-3 py-1.5 rounded-xl text-[11px] font-extrabold ${currentRoleDef?.badgeClass}`}
-            >
-              {isSupreme ? (
-                <Icons.EyeSupreme className="w-3.5 h-3.5" />
-              ) : (
-                <Icons.CrownWatcher className="w-3.5 h-3.5" />
-              )}
-              <span>{currentRoleDef?.shortLabel}</span>
-            </div>
           </div>
         </header>
 
@@ -2471,13 +2427,11 @@ export default function App() {
           {/* ============================================================== */}
           {activeTab === 'dashboard' && (
             <div className="space-y-6">
-              <section className="relative overflow-hidden rounded-[22px] bg-[#111114]/90 backdrop-blur-md border border-[#222227] px-6 py-12 sm:py-16 text-center shadow-2xl">
-                <div className="relative z-10 max-w-2xl mx-auto">
-                  <h1 className="text-3xl sm:text-5xl font-black tracking-tight text-white">
-                    Всё о жизни в{' '}
-                    <span className="inline-block border-b-[4px] border-[#ef4444] pb-1">
-                      HELPER HUB
-                    </span>
+              <section className="hh-hero relative overflow-hidden rounded-[22px] bg-[#111114]/90 backdrop-blur-md border border-[#222227] px-6 py-14 sm:py-20 text-center shadow-2xl">
+                <div className="hh-scan" />
+                <div className="relative z-10 mx-auto">
+                  <h1 className="hh-wordmark" data-t="HELPER HUB">
+                    HELPER <em>HUB</em>
                   </h1>
                 </div>
               </section>
@@ -2609,20 +2563,14 @@ export default function App() {
                     <div className="w-11 h-11 rounded-xl bg-[#18181d] border border-[#222227] flex items-center justify-center text-zinc-300 group-hover:text-white transition">
                       <Icons.ReprimandShield className="w-5 h-5" />
                     </div>
-                    <span
-                      className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase ${
-                        expiredReprimands.length > 0
-                          ? 'bg-[#ef4444] text-white'
-                          : 'bg-[#18181d] border border-[#222227] text-zinc-400'
-                      }`}
-                    >
-                      {expiredReprimands.length > 0
-                        ? `СНЯТЬ: ${expiredReprimands.length}`
-                        : `АКТИВНЫХ: ${activeReprimands.length}`}
-                    </span>
+                    {expiredReprimands.length > 0 && (
+                      <span className="px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase bg-[#ef4444] text-white animate-pulse">
+                        СНЯТЬ: {expiredReprimands.length}
+                      </span>
+                    )}
                   </div>
                   <div className="mt-6">
-                    <h3 className="text-lg font-extrabold text-white">Сроки выговоров</h3>
+                    <h3 className="text-lg font-black text-white uppercase tracking-tight">Сроки выговоров</h3>
                   </div>
                 </div>
 
@@ -2634,12 +2582,9 @@ export default function App() {
                     <div className="w-11 h-11 rounded-xl bg-[#18181d] border border-[#222227] flex items-center justify-center text-zinc-300 group-hover:text-white transition">
                       <Icons.PromoUp className="w-5 h-5" />
                     </div>
-                    <span className="px-2.5 py-1 rounded-lg bg-[#18181d] border border-[#222227] text-[10px] font-extrabold uppercase text-zinc-400">
-                      ХЕЛПЕР &rarr; МЛ. АДМ
-                    </span>
                   </div>
                   <div className="mt-6">
-                    <h3 className="text-lg font-extrabold text-white">Система повышения</h3>
+                    <h3 className="text-lg font-black text-white uppercase tracking-tight">Система повышения</h3>
                   </div>
                 </div>
 
@@ -2651,12 +2596,9 @@ export default function App() {
                     <div className="w-11 h-11 rounded-xl bg-[#18181d] border border-[#222227] flex items-center justify-center text-zinc-300 group-hover:text-white transition">
                       <Icons.TeamRoster className="w-5 h-5" />
                     </div>
-                    <span className="px-2.5 py-1 rounded-lg bg-[#18181d] border border-[#222227] text-[10px] font-extrabold uppercase text-zinc-400">
-                      {data.helpers.length} ЧЕЛ.
-                    </span>
                   </div>
                   <div className="mt-6">
-                    <h3 className="text-lg font-extrabold text-white">Состав и заметки</h3>
+                    <h3 className="text-lg font-black text-white uppercase tracking-tight">Состав и заметки</h3>
                   </div>
                 </div>
               </section>
