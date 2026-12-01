@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useLayoutEffect } from 'react';
+import { createPortal } from 'react-dom';
 
 // ============================================================================
 // 2. КАСТОМНЫЕ ТАКТИЧЕСКИЕ SVG-ИКОНКИ (ВЕЗДЕ В ИНТЕРФЕЙСЕ)
@@ -72,6 +73,12 @@ const Icons = {
   JuniorAdmin: ({ className = 'w-4 h-4' }) => (
     <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8">
       <polygon points="12 3 14.8 8.8 21 9.7 16.5 14.1 17.6 20.3 12 17.3 6.4 20.3 7.5 14.1 3 9.7 9.2 8.8 12 3" strokeLinejoin="round" />
+    </svg>
+  ),
+  AdminShield: ({ className = 'w-4 h-4' }) => (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8">
+      <path d="M12 2.8L19.5 6V11.5C19.5 16 16.4 19.6 12 21.2C7.6 19.6 4.5 16 4.5 11.5V6L12 2.8Z" strokeLinejoin="round" />
+      <path d="M8.8 12.2L11.1 14.5L15.4 9.7" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   ),
   CalendarEvent: ({ className = 'w-4 h-4' }) => (
@@ -333,6 +340,8 @@ function formatYmdRu(ymd) {
 const TacticalCalendarPicker = ({ value, onChange }) => {
   const [open, setOpen] = useState(false);
   const containerRef = useRef(null);
+  const popRef = useRef(null);
+  const [pos, setPos] = useState({ top: 0, left: 0 });
 
   const initialDate = useMemo(() => {
     if (value) {
@@ -345,9 +354,35 @@ const TacticalCalendarPicker = ({ value, onChange }) => {
   const [viewYear, setViewYear] = useState(initialDate.getFullYear());
   const [viewMonth, setViewMonth] = useState(initialDate.getMonth());
 
+  // календарь рисуется поверх всего (fixed) и не обрезается рамкой модалки
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const r = containerRef.current?.getBoundingClientRect();
+      if (!r) return;
+      const W = 290;
+      const H = popRef.current?.offsetHeight || 360;
+      const left = Math.min(Math.max(8, r.right - W), window.innerWidth - W - 8);
+      let top = r.bottom + 6;
+      if (top + H > window.innerHeight - 8) top = Math.max(8, r.top - H - 6);
+      setPos({ top, left });
+    };
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [open, viewMonth, viewYear]);
+
   useEffect(() => {
     const onOutside = (e) => {
-      if (containerRef.current && !containerRef.current.contains(e.target)) {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(e.target) &&
+        !(popRef.current && popRef.current.contains(e.target))
+      ) {
         setOpen(false);
       }
     };
@@ -412,8 +447,12 @@ const TacticalCalendarPicker = ({ value, onChange }) => {
         </span>
       </button>
 
-      {open && (
-        <div className="absolute right-0 sm:left-0 mt-1.5 z-50 w-[290px] rounded-2xl bg-[#111114] border border-[#2a2a32] shadow-[0_22px_55px_rgba(0,0,0,0.95)] p-3.5 space-y-3">
+      {open && createPortal(
+        <div
+          ref={popRef}
+          style={{ position: 'fixed', top: pos.top, left: pos.left }}
+          className="z-[100] w-[290px] rounded-2xl bg-[#111114] border border-[#2a2a32] shadow-[0_22px_55px_rgba(0,0,0,0.95)] p-3.5 space-y-3"
+        >
           {/* Заголовок месяца и года */}
           <div className="flex items-center justify-between">
             <button
@@ -498,7 +537,8 @@ const TacticalCalendarPicker = ({ value, onChange }) => {
               Сегодня
             </button>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
@@ -540,8 +580,16 @@ const ROLE_DEFINITIONS = {
   }
 };
 
-// ТОЛЬКО 2 РАНГА: Хелпер -> Мл. Адм (без лишних хелперов и т.п.)
-const HELPER_RANKS = ['Хелпер', 'Мл. Адм'];
+// Лесенка рангов: Хелпер -> Мл. Адм -> Администратор (высший)
+const HELPER_RANKS = ['Хелпер', 'Мл. Адм', 'Администратор'];
+const MAX_RANK = HELPER_RANKS[HELPER_RANKS.length - 1];
+const isMaxRank = (rank) => rank === MAX_RANK;
+const nextRankOf = (rank) => {
+  const i = HELPER_RANKS.indexOf(rank);
+  return i >= 0 && i < HELPER_RANKS.length - 1 ? HELPER_RANKS[i + 1] : null;
+};
+const rankIcon = (rank) =>
+  rank === 'Администратор' ? Icons.AdminShield : rank === 'Мл. Адм' ? Icons.JuniorAdmin : Icons.HelperBadge;
 
 const NOTE_TAGS = {
   praise: {
@@ -597,6 +645,16 @@ function formatLiveTimer(ms) {
   const secs = Math.floor((safe % MIN_MS) / 1000);
   const pad = (n) => String(n).padStart(2, '0');
   return `${pad(days)}д : ${pad(hours)}ч : ${pad(mins)}м : ${pad(secs)}с`;
+}
+
+function fmtShort(ms) {
+  const safe = Math.max(0, ms);
+  const d = Math.floor(safe / DAY_MS);
+  const h = Math.floor((safe % DAY_MS) / HOUR_MS);
+  const m = Math.floor((safe % HOUR_MS) / MIN_MS);
+  if (d > 0) return `${d}д ${h}ч`;
+  if (h > 0) return `${h}ч ${m}м`;
+  return `${m}м`;
 }
 
 // ---------- Пустое состояние (иллюстрация + текст + кнопка) ----------
@@ -776,6 +834,7 @@ const ERROR_TEXT = {
   exists: 'Вы уже зарегистрированы — начните вход заново',
   bad_state: 'Ссылка устарела — начните вход заново',
   forbidden: 'Недостаточно прав для этого действия',
+  owner_only: 'Админов может менять и забирать у них доступ только владелец',
   last_supreme: 'Нельзя убрать последнего «Следящего за происходящим»',
   self: 'Это действие нельзя применить к себе'
 };
@@ -1214,13 +1273,48 @@ export default function App() {
   );
 
   const readyToPromote = useMemo(
-    () => data.helpers.filter((h) => nowTs - h.lastPromotedAt >= 7 * DAY_MS),
+    () => data.helpers.filter((h) => !isMaxRank(h.rank) && nowTs - h.lastPromotedAt >= 7 * DAY_MS),
     [data.helpers, nowTs]
+  );
+
+  const serverAdmins = useMemo(() => data.helpers.filter((h) => isMaxRank(h.rank)), [data.helpers]);
+
+  const rankStats = useMemo(
+    () => HELPER_RANKS.map((r) => ({ rank: r, count: data.helpers.filter((h) => h.rank === r).length })),
+    [data.helpers]
+  );
+
+  const upcomingPromos = useMemo(
+    () =>
+      data.helpers
+        .filter((h) => !isMaxRank(h.rank))
+        .map((h) => ({ h, left: Math.max(0, 7 * DAY_MS - (nowTs - h.lastPromotedAt)) }))
+        .sort((a, b) => a.left - b.left)
+        .slice(0, 5),
+    [data.helpers, nowTs]
+  );
+
+  const soonReprimands = useMemo(
+    () =>
+      activeReprimands
+        .filter((r) => r.expiresAt)
+        .sort((a, b) => a.expiresAt - b.expiresAt)
+        .slice(0, 5),
+    [activeReprimands]
   );
 
   const pendingApps = useMemo(() => users.filter((u) => u.status === 'pending'), [users]);
 
   const approvedWatchers = useMemo(() => users.filter((u) => u.status === 'approved'), [users]);
+
+  // В «Заявках и ролях» не-владелец видит только обычных следящих: админов у админов забирать нельзя, это может только владелец
+  const manageableStaff = useMemo(
+    () =>
+      approvedWatchers.filter((u) =>
+        session?.roleKey === 'supreme' ? true : u.roleKey === 'watcher'
+      ),
+    [approvedWatchers, session?.roleKey]
+  );
 
   const selectedHelper = useMemo(
     () => data.helpers.find((h) => h.id === selectedHelperId) || null,
@@ -1412,17 +1506,16 @@ export default function App() {
   };
 
   const handlePromoteHelper = (helper) => {
-    const idx = HELPER_RANKS.indexOf(helper.rank);
-    const nextRank =
-      idx >= 0 && idx < HELPER_RANKS.length - 1 ? HELPER_RANKS[idx + 1] : 'Мл. Адм';
+    const nextRank = nextRankOf(helper.rank);
+    if (!nextRank) return;
     setData((prev) => ({
       ...prev,
       helpers: prev.helpers.map((h) =>
         h.id === helper.id ? { ...h, rank: nextRank, lastPromotedAt: Date.now() } : h
       ),
-      logs: appendLog(prev, `Повысил до «${nextRank}» (сброс 7 дн.)`, helper.nickname)
+      logs: appendLog(prev, `Повысил до «${nextRank}» `, helper.nickname)
     }));
-    showToast(`${helper.nickname} повышен до «${nextRank}»! Таймер 7 дней сброшен.`);
+    showToast(`${helper.nickname} повышен до «${nextRank}»!`);
   };
 
   const handleSetHelperDays = (helperId, daysAgo) => {
@@ -1643,10 +1736,9 @@ export default function App() {
   const requestPromote = (helper) =>
     ask({
       title: `Повысить ${helper.nickname}?`,
-      text:
-        helper.rank === 'Хелпер'
-          ? 'Ранг станет «Мл. Адм», таймер 7 дней начнётся заново.'
-          : 'Таймер 7 дней начнётся заново.',
+      text: nextRankOf(helper.rank)
+        ? `Ранг станет «${nextRankOf(helper.rank)}», таймер начнётся заново.`
+        : 'Это высший ранг.',
       confirmLabel: 'Повысить',
       danger: false,
       onConfirm: () => handlePromoteHelper(helper)
@@ -1781,11 +1873,6 @@ export default function App() {
 
         <div className="relative z-10 max-w-6xl w-full mx-auto my-auto py-10 grid lg:grid-cols-[1.15fr_1fr] gap-10 lg:gap-14 items-center">
           <section className="hidden lg:block space-y-9 anim-in">
-            <h1 className="hh-wordmark">
-              HELPER
-              <br />
-              <em>HUB</em>
-            </h1>
             <div className="grid gap-3.5">
               {steps.map((st) => (
                 <div key={st.n} className="hh-step flex items-center gap-4 p-4 pr-6">
@@ -1805,12 +1892,6 @@ export default function App() {
 
           <main className="w-full max-w-md mx-auto lg:mx-0 lg:ml-auto">
             <div className="hh-glass hh-login-card p-6 sm:p-8 anim-pop">
-              <div className="lg:hidden text-center mb-6">
-                <h1 className="hh-wordmark hh-wordmark-sm">
-                  HELPER <em>HUB</em>
-                </h1>
-              </div>
-
               {/* ---- вход: ник + кнопка Telegram ---- */}
               {(loginPhase === 'idle' || loginPhase === 'starting') && (
                 <form onSubmit={startTelegramLogin} className="space-y-5">
@@ -1972,7 +2053,7 @@ export default function App() {
         },
         {
           id: 'promotions',
-          label: 'Повышения (7 дней)',
+          label: 'Повышения',
           icon: Icons.PromoUp,
           badge: readyToPromote.length > 0 ? readyToPromote.length : null,
           alert: false
@@ -2007,7 +2088,8 @@ export default function App() {
   // Только Хелпер и Мл. Адм с кастомными иконками
   const helperRankOptions = [
     { value: 'Хелпер', label: 'Хелпер', icon: Icons.HelperBadge },
-    { value: 'Мл. Адм', label: 'Мл. Адм', icon: Icons.JuniorAdmin }
+    { value: 'Мл. Адм', label: 'Мл. Адм', icon: Icons.JuniorAdmin },
+    { value: 'Администратор', label: 'Администратор', icon: Icons.AdminShield }
   ];
 
   const reprimandHelperOptions = [
@@ -2015,7 +2097,7 @@ export default function App() {
     ...data.helpers.map((h) => ({
       value: h.id,
       label: `${h.nickname} (${h.rank})`,
-      icon: h.rank === 'Мл. Адм' ? Icons.JuniorAdmin : Icons.HelperBadge
+      icon: rankIcon(h.rank)
     }))
   ];
 
@@ -2336,7 +2418,7 @@ export default function App() {
                       >
                         <div className="min-w-0">
                           <div className="text-[10px] font-black uppercase tracking-wider text-emerald-400">
-                            ПОРА ПОВЫШАТЬ (7 ДНЕЙ ПРОШЛО)
+                            ПОРА ПОВЫШАТЬ
                           </div>
                           <div className="text-sm font-extrabold text-white truncate mt-0.5">
                             {h.nickname}{' '}
@@ -2450,6 +2532,153 @@ export default function App() {
                   <h4 className="text-sm font-extrabold text-white">Добавить хелпера</h4>
                 </div>
               </section>
+
+              {/* Живые панели: ранги, ближайшие повышения, выговоры */}
+              <section className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-5 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-[11px] font-bold uppercase tracking-widest text-zinc-500">Ступени рангов</h3>
+                    <Icons.PromoUp className="w-4 h-4 text-zinc-500" />
+                  </div>
+                  <div className="space-y-3.5">
+                    {rankStats.map(({ rank, count }) => {
+                      const RIcon = rankIcon(rank);
+                      const share = data.helpers.length ? Math.round((count / data.helpers.length) * 100) : 0;
+                      return (
+                        <div key={rank} className="space-y-1.5">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="inline-flex items-center gap-2 font-bold text-zinc-200">
+                              <RIcon className="w-4 h-4 text-[#ef4444]" />
+                              {rank}
+                            </span>
+                            <span className="font-black text-white">{count}</span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-[#09090b] overflow-hidden">
+                            <div className="h-full rounded-full bg-white transition-all duration-700" style={{ width: `${Math.max(share, count ? 6 : 0)}%` }} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[11px] text-zinc-500 leading-relaxed">
+                    Хелпер → Мл. Адм → Администратор. Повышения — на вкладке «Повышения».
+                  </p>
+                </div>
+
+                <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-[11px] font-bold uppercase tracking-widest text-zinc-500">Ближайшие повышения</h3>
+                    <Icons.ClockTimer className="w-4 h-4 text-zinc-500" />
+                  </div>
+                  {upcomingPromos.length === 0 ? (
+                    <p className="text-xs text-zinc-500 leading-relaxed py-4">
+                      Добавьте хелперов в состав — здесь появятся те, кому скоро пора расти в ранге.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {upcomingPromos.map(({ h, left }) => (
+                        <div
+                          key={h.id}
+                          onClick={() => setSelectedHelperId(h.id)}
+                          className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-[#09090b] hover:bg-[#15151a] border border-[#222227] cursor-pointer transition"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-extrabold text-white truncate">{h.nickname}</div>
+                            <div className="text-[10px] text-zinc-500">{h.rank}</div>
+                          </div>
+                          <span className={`shrink-0 font-mono text-[11px] font-bold ${left === 0 ? 'text-emerald-400' : 'text-zinc-300'}`}>
+                            {left === 0 ? 'пора' : fmtShort(left)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-[11px] font-bold uppercase tracking-widest text-zinc-500">Выговоры по срокам</h3>
+                    <Icons.ReprimandShield className="w-4 h-4 text-zinc-500" />
+                  </div>
+                  {soonReprimands.length === 0 ? (
+                    <p className="text-xs text-zinc-500 leading-relaxed py-4">
+                      Активных выговоров с таймером нет — всё спокойно. Когда появится, увидите, сколько ему осталось.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {soonReprimands.map((r) => {
+                        const left = r.expiresAt - nowTs;
+                        return (
+                          <div key={r.id} className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-[#09090b] border border-[#222227]">
+                            <div className="min-w-0">
+                              <div className="text-xs font-extrabold text-white truncate">{r.helperNickname}</div>
+                              <div className="text-[10px] text-zinc-500">{r.type}</div>
+                            </div>
+                            <span className={`shrink-0 font-mono text-[11px] font-bold ${left <= 0 ? 'text-[#ef4444]' : 'text-zinc-300'}`}>
+                              {left <= 0 ? 'снять' : fmtShort(left)}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </section>
+
+              {/* Команда и последние действия */}
+              <section className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-5 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-[11px] font-bold uppercase tracking-widest text-zinc-500">Команда портала · {approvedWatchers.length}</h3>
+                    <button onClick={() => setActiveTab('admins')} className="text-[11px] font-bold text-zinc-400 hover:text-white cursor-pointer">
+                      Все
+                    </button>
+                  </div>
+                  {approvedWatchers.length === 0 ? (
+                    <p className="text-xs text-zinc-500 py-4">Здесь появятся следящие после входа через Telegram.</p>
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                      {approvedWatchers.slice(0, 6).map((u) => {
+                        const rd = ROLE_DEFINITIONS[u.roleKey] || ROLE_DEFINITIONS.watcher;
+                        return (
+                          <div key={u.id} className="flex items-center gap-2.5 p-2.5 rounded-xl bg-[#09090b] border border-[#222227] min-w-0">
+                            <Avatar user={u} size="md" />
+                            <div className="min-w-0">
+                              <div className="text-xs font-extrabold text-white truncate">{u.nickname}</div>
+                              <div className="text-[10px] text-zinc-500 truncate">{rd.shortLabel}</div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-[11px] font-bold uppercase tracking-widest text-zinc-500">Последние действия</h3>
+                    <button onClick={() => setActiveTab('notes_logs')} className="text-[11px] font-bold text-zinc-400 hover:text-white cursor-pointer">
+                      Весь журнал
+                    </button>
+                  </div>
+                  {(data.logs || []).length === 0 ? (
+                    <p className="text-xs text-zinc-500 py-4">Журнал пока пуст — любое действие следящих будет записано сюда.</p>
+                  ) : (
+                    <div className="divide-y divide-[#222227]">
+                      {data.logs.slice(0, 6).map((l) => (
+                        <div key={l.id} className="py-2 flex items-center gap-3 text-xs">
+                          <span className="text-[10px] text-zinc-500 shrink-0 w-20">{logTime(l.timestamp)}</span>
+                          <div className="min-w-0 truncate">
+                            <span className="font-black text-white">{l.actor}</span>{' '}
+                            <span className="text-zinc-400">{l.action}:</span>{' '}
+                            <span className="font-bold text-zinc-200">{l.target}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </section>
             </div>
           )}
 
@@ -2493,7 +2722,8 @@ export default function App() {
                   {filteredHelpers.map((helper) => {
                     const daysOnPost = Math.max(0, Math.floor((nowTs - helper.hiredAt) / DAY_MS));
                     const msSincePromo = Math.max(0, nowTs - helper.lastPromotedAt);
-                    const isPromoReady = msSincePromo >= 7 * DAY_MS;
+                    const isMax = isMaxRank(helper.rank);
+                    const isPromoReady = !isMax && msSincePromo >= 7 * DAY_MS;
                     const pct = Math.min(100, Math.round((msSincePromo / (7 * DAY_MS)) * 100));
                     const helperReps = activeReprimands.filter(
                       (r) =>
@@ -2501,8 +2731,7 @@ export default function App() {
                         r.helperNickname.toLowerCase() === helper.nickname.toLowerCase()
                     );
                     const latestNote = helper.notes?.[0];
-                    const RankIcon =
-                      helper.rank === 'Мл. Адм' ? Icons.JuniorAdmin : Icons.HelperBadge;
+                    const RankIcon = rankIcon(helper.rank);
 
                     return (
                       <div
@@ -2554,9 +2783,10 @@ export default function App() {
                             </div>
                           </div>
 
+                          {!isMax && (
                           <div className="space-y-1.5">
                             <div className="flex justify-between text-[11px]">
-                              <span className="text-zinc-400">Таймер 7 дней:</span>
+                              <span className="text-zinc-400">С последнего повышения:</span>
                               <span
                                 className={`font-mono font-bold ${
                                   isPromoReady ? 'text-emerald-400' : 'text-white'
@@ -2574,6 +2804,7 @@ export default function App() {
                               />
                             </div>
                           </div>
+                          )}
 
                           {latestNote && (
                             <div className="p-3 rounded-xl bg-[#09090b] border border-[#222227]">
@@ -2740,12 +2971,12 @@ export default function App() {
           )}
 
           {/* ============================================================== */}
-          {/* ВКЛАДКА: ПОВЫШЕНИЯ (7 ДНЕЙ) С КНОПКОЙ УДАЛЕНИЯ НА КАРТОЧКЕ     */}
+          {/* ВКЛАДКА: ПОВЫШЕНИЯ С КНОПКОЙ УДАЛЕНИЯ НА КАРТОЧКЕ              */}
           {/* ============================================================== */}
           {activeTab === 'promotions' && (
             <div className="space-y-6">
               <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <h2 className="text-2xl font-black text-white">Повышения (7 дней)</h2>
+                <h2 className="text-2xl font-black text-white">Повышения</h2>
                 <button
                   onClick={() => setShowAddHelperModal(true)}
                   className="px-5 py-3 rounded-xl bg-white hover:bg-zinc-200 text-black font-extrabold text-xs flex items-center gap-2 transition cursor-pointer shrink-0"
@@ -2762,11 +2993,11 @@ export default function App() {
                   {data.helpers.map((helper) => {
                     const msElapsed = Math.max(0, nowTs - helper.lastPromotedAt);
                     const msRemaining = Math.max(0, 7 * DAY_MS - msElapsed);
-                    const isReady = msElapsed >= 7 * DAY_MS;
+                    const isMax = isMaxRank(helper.rank);
+                    const isReady = !isMax && msElapsed >= 7 * DAY_MS;
                     const daysDecimal = Math.min(7, +(msElapsed / DAY_MS).toFixed(1));
                     const pct = Math.min(100, Math.round((msElapsed / (7 * DAY_MS)) * 100));
-                    const RankIcon =
-                      helper.rank === 'Мл. Адм' ? Icons.JuniorAdmin : Icons.HelperBadge;
+                    const RankIcon = rankIcon(helper.rank);
 
                     return (
                       <div
@@ -2796,7 +3027,11 @@ export default function App() {
                             </div>
 
                             <div className="flex items-center gap-1.5">
-                              {isReady ? (
+                              {isMax ? (
+                                <span className="px-2.5 py-1 rounded-lg bg-white/[0.07] border border-white/15 text-zinc-200 text-[10px] font-black uppercase">
+                                  Высший ранг
+                                </span>
+                              ) : isReady ? (
                                 <span className="px-2.5 py-1 rounded-lg bg-emerald-500 text-black text-[10px] font-black uppercase">
                                   ПОРА ПОВЫШАТЬ
                                 </span>
@@ -2817,12 +3052,13 @@ export default function App() {
                             </div>
                           </div>
 
+                          {!isMax && (
                           <div className="space-y-1.5">
                             <div className="flex items-center justify-between text-xs">
                               <span
                                 className={isReady ? 'text-emerald-400 font-bold' : 'text-zinc-400'}
                               >
-                                Прошло: {daysDecimal} / 7 дней
+                                Прошло: {daysDecimal} дн.
                               </span>
                               <span className="text-zinc-500">{pct}%</span>
                             </div>
@@ -2835,6 +3071,7 @@ export default function App() {
                               />
                             </div>
                           </div>
+                          )}
                         </div>
 
                         <div className="flex items-center justify-between pt-3 border-t border-[#222227] gap-2">
@@ -2846,17 +3083,24 @@ export default function App() {
                             Заметки ({helper.notes?.length || 0})
                           </button>
 
-                          <button
-                            onClick={() => requestPromote(helper)}
-                            className={`px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer ${
-                              isReady
-                                ? 'bg-emerald-500 hover:bg-emerald-400 text-black'
-                                : 'bg-[#18181d] hover:bg-[#222228] text-white border border-[#222227]'
-                            }`}
-                          >
-                            <Icons.PromoUp className="w-3.5 h-3.5" />
-                            {helper.rank === 'Хелпер' ? 'Повысить до Мл. Адм' : 'Сбросить таймер'}
-                          </button>
+                          {isMax ? (
+                            <span className="px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 bg-white/[0.05] border border-white/10 text-zinc-300">
+                              <Icons.AdminShield className="w-3.5 h-3.5 text-[#ef4444]" />
+                              Администратор
+                            </span>
+                          ) : (
+                            <button
+                              onClick={() => requestPromote(helper)}
+                              className={`px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer ${
+                                isReady
+                                  ? 'bg-emerald-500 hover:bg-emerald-400 text-black'
+                                  : 'bg-[#18181d] hover:bg-[#222228] text-white border border-[#222227]'
+                              }`}
+                            >
+                              <Icons.PromoUp className="w-3.5 h-3.5" />
+                              {`Повысить до ${nextRankOf(helper.rank) === MAX_RANK ? 'Администратора' : nextRankOf(helper.rank)}`}
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
@@ -2937,6 +3181,42 @@ export default function App() {
                   );
                 })
               )}
+
+              {/* Администраторы сервера (хелперы, повышенные до высшего ранга) */}
+              <section className="space-y-3">
+                <h3 className="px-1 flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-zinc-500">
+                  <Icons.AdminShield className="w-3.5 h-3.5" />
+                  Администраторы · {serverAdmins.length}
+                </h3>
+                {serverAdmins.length === 0 ? (
+                  <EmptyState
+                    compact
+                    title="Администраторов пока нет"
+                    hint="Повысьте Мл. Адм до «Администратора» на вкладке «Повышения», и он появится здесь."
+                    action={{ label: 'К повышениям', onClick: () => setActiveTab('promotions') }}
+                  />
+                ) : (
+                  <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {serverAdmins.map((h) => (
+                      <div
+                        key={h.id}
+                        onClick={() => setSelectedHelperId(h.id)}
+                        className="bg-[#111114]/90 hover:bg-[#15151a] border border-[#222227] hover:border-zinc-600 rounded-[18px] p-5 flex items-center gap-3.5 transition cursor-pointer"
+                      >
+                        <span className="w-11 h-11 rounded-xl bg-[#18181d] border border-[#222227] flex items-center justify-center text-[#ef4444] shrink-0">
+                          <Icons.AdminShield className="w-5 h-5" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-base font-extrabold text-white truncate">{h.nickname}</div>
+                          <div className="text-[11px] text-zinc-500 mt-0.5">
+                            Администратор с {formatDateShort(h.lastPromotedAt)}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
             </div>
           )}
 
@@ -3013,16 +3293,16 @@ export default function App() {
 
               <div className="space-y-3 pt-2">
                 <h3 className="text-[11px] font-bold uppercase tracking-widest text-zinc-500 px-1">
-                  Состав следящих ({approvedWatchers.length})
+                  Состав следящих ({manageableStaff.length})
                 </h3>
                 <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px]">
-                  {approvedWatchers.length === 0 ? (
+                  {manageableStaff.length === 0 ? (
                     <div className="p-4">
-                      <EmptyState compact title="Одобренных пользователей нет" hint="Одобрите заявку, и человек появится в списке." />
+                      <EmptyState compact title="Некого настраивать" hint="Одобренные следящие появятся здесь. Администрацию видит и меняет только владелец." />
                     </div>
                   ) : (
                     <div className="divide-y divide-[#222227]">
-                      {approvedWatchers.map((staff) => {
+                      {manageableStaff.map((staff) => {
                         const rDef = ROLE_DEFINITIONS[staff.roleKey] || ROLE_DEFINITIONS.watcher;
                         return (
                           <div
@@ -3041,7 +3321,7 @@ export default function App() {
                               </span>
                             </div>
 
-                            {isHeadOrAbove && (
+                            {isHeadOrAbove && staff.id !== session.id && (
                               <div className="flex flex-wrap items-center gap-2">
                                 <div className="w-64">
                                   <TacticalSelect
@@ -3239,14 +3519,15 @@ export default function App() {
               </div>
 
               <button
+                disabled={!nextRankOf(selectedHelper.rank)}
                 onClick={() => requestPromote(selectedHelper)}
-                className="p-3.5 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-left transition cursor-pointer"
+                className="p-3.5 rounded-2xl disabled:opacity-40 disabled:cursor-not-allowed bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-left transition cursor-pointer"
               >
                 <div className="text-[10px] font-bold uppercase text-emerald-400">
                   Повысить ранг
                 </div>
                 <div className="text-xs font-bold text-white mt-1 inline-flex items-center gap-1.5">
-                  {selectedHelper.rank === 'Хелпер' ? 'До Мл. Адм' : 'Сбросить 7 дн.'}
+                  {nextRankOf(selectedHelper.rank) ? `До ${nextRankOf(selectedHelper.rank)}` : 'Высший ранг'}
                   <Icons.ArrowRight className="w-3.5 h-3.5" />
                 </div>
               </button>

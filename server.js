@@ -410,6 +410,11 @@ function targetOf(req, res) {
     res.status(403).json({ error: 'forbidden' });
     return null;
   }
+  // админов (главных и высших) между собой трогать нельзя — только владелец («Следящий за происходящим»)
+  if (req.user.roleKey !== 'supreme' && t.roleKey !== 'watcher') {
+    res.status(403).json({ error: 'owner_only' });
+    return null;
+  }
   return t;
 }
 const supremeCount = () => db.users.filter((u) => u.roleKey === 'supreme' && u.status === 'approved').length;
