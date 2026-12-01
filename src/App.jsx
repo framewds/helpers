@@ -756,16 +756,8 @@ const TopographyBackground = ({
 // 2. КАСТОМНЫЕ ТАКТИЧЕСКИЕ SVG-ИКОНКИ (ВЕЗДЕ В ИНТЕРФЕЙСЕ)
 // ============================================================================
 const Icons = {
-  LogoMark: () => (
-    <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none">
-      <path d="M4 4H8V10H16V4H20V20H16V14H8V20H4V4Z" fill="#ef4444" />
-      <path
-        d="M2 2H6M18 2H22M2 22H6M18 22H22"
-        stroke="#ffffff"
-        strokeWidth="1.5"
-        strokeOpacity="0.45"
-      />
-    </svg>
+  LogoMark: ({ className = 'w-full h-full' }) => (
+    <img src="/logo.png" alt="" draggable="false" className={`${className} object-contain rounded-[22%]`} />
   ),
   HomeGrid: ({ className = 'w-4 h-4' }) => (
     <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8">
@@ -1368,62 +1360,92 @@ function logTime(ts) {
 // ---------- Парящие стеклянные виджеты (герой) ----------
 const HeroWidgets = ({ helpers, active, ready, logs }) => {
   const bars = [30, 52, 40, 68, 48, 82, 58, 94, 72, 100, 78, 64];
-  const rows = (logs || []).slice(0, 3);
+  const rows = (logs || []).slice(0, 4);
   const pct = helpers > 0 ? Math.round((ready / helpers) * 100) : 0;
   return (
-    <div className="relative w-full max-w-[470px] h-[400px] mx-auto select-none">
-      <div className="hh-glass absolute top-0 left-0 w-[58%] p-5 anim-float-slow" style={{ '--r': '-2deg' }}>
-        <div className="flex items-center justify-between text-zinc-400">
-          <span className="text-[10px] uppercase tracking-wider">Состав</span>
-          <Icons.TeamRoster className="w-4 h-4" />
+    <div className="w-full max-w-[480px] mx-auto grid grid-cols-2 gap-4 select-none">
+      <div className="flex flex-col gap-4">
+        <div className="hh-glass p-5 anim-float-slow" style={{ '--r': '-1deg' }}>
+          <div className="flex items-center justify-between text-zinc-400">
+            <span className="text-[10px] uppercase tracking-wider">Состав</span>
+            <Icons.TeamRoster className="w-4 h-4" />
+          </div>
+          <div className="text-5xl font-black mt-2 tracking-tighter leading-none">{helpers}</div>
+          <div className="flex items-end gap-1 h-14 mt-5">
+            {bars.map((h, i) => (
+              <div key={i} className="hh-bar flex-1" style={{ height: `${h}%`, opacity: 0.3 + (i / bars.length) * 0.7 }} />
+            ))}
+          </div>
         </div>
-        <div className="text-5xl font-black mt-2 tracking-tighter">{helpers}</div>
-        <div className="flex items-end gap-1 h-12 mt-4">
-          {bars.map((h, i) => (
-            <div key={i} className="hh-bar flex-1" style={{ height: `${h}%`, opacity: 0.35 + (i / bars.length) * 0.65 }} />
-          ))}
+
+        <div className="hh-glass p-5 anim-float-slow" style={{ '--r': '1deg', animationDelay: '-3s' }}>
+          <div className="flex items-center justify-between">
+            <div>
+              <div className="text-[10px] uppercase tracking-wider text-zinc-400">К повышению</div>
+              <div className="text-3xl font-black mt-1 leading-none">{ready}</div>
+            </div>
+            <div className="text-right">
+              <div className="text-[10px] uppercase tracking-wider text-zinc-400">Выговоры</div>
+              <div className="text-3xl font-black mt-1 leading-none">{active}</div>
+            </div>
+          </div>
+          <div className="h-1.5 rounded-full bg-white/10 mt-4 overflow-hidden">
+            <div className="h-full rounded-full bg-gradient-to-r from-zinc-500 to-white transition-all duration-700" style={{ width: `${Math.max(pct, 6)}%` }} />
+          </div>
         </div>
       </div>
 
-      <div className="hh-glass absolute top-20 right-0 w-[64%] p-4 anim-float-slow" style={{ '--r': '2deg', animationDelay: '-2s' }}>
-        <div className="text-[10px] uppercase tracking-wider text-zinc-400 mb-3">Журнал</div>
-        <div className="space-y-2.5">
-          {rows.length === 0
-            ? [0, 1, 2].map((i) => (
-                <div key={i} className="flex items-center justify-between gap-3">
-                  <div className="h-2 rounded-full bg-white/10 w-3/5" />
-                  <div className="h-2 rounded-full bg-white/5 w-1/5" />
-                </div>
-              ))
-            : rows.map((l) => (
-                <div key={l.id} className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="text-[11px] font-black text-white truncate">{l.target}</div>
-                    <div className="text-[10px] text-zinc-500 truncate">{l.action}</div>
+      <div className="pt-10">
+        <div className="hh-glass p-5 anim-float-slow h-full" style={{ '--r': '1.5deg', animationDelay: '-1.5s' }}>
+          <div className="text-[10px] uppercase tracking-wider text-zinc-400 mb-4">Журнал</div>
+          <div className="space-y-4">
+            {rows.length === 0
+              ? [0, 1, 2, 3].map((i) => (
+                  <div key={i} className="space-y-1.5">
+                    <div className="h-2 rounded-full bg-white/10 w-3/5" />
+                    <div className="h-1.5 rounded-full bg-white/5 w-4/5" />
                   </div>
-                  <span className="shrink-0 px-2 py-0.5 rounded-full bg-white/10 text-[10px] text-zinc-300">
-                    {pad2(new Date(l.timestamp).getHours())}:{pad2(new Date(l.timestamp).getMinutes())}
-                  </span>
-                </div>
-              ))}
+                ))
+              : rows.map((l) => (
+                  <div key={l.id} className="min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-black text-white truncate">{l.target}</span>
+                      <span className="shrink-0 text-[10px] text-zinc-500">
+                        {pad2(new Date(l.timestamp).getHours())}:{pad2(new Date(l.timestamp).getMinutes())}
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-zinc-500 truncate mt-0.5">{l.action}</div>
+                  </div>
+                ))}
+          </div>
         </div>
       </div>
+    </div>
+  );
+};
 
-      <div className="hh-glass absolute bottom-0 left-8 w-[72%] p-4 anim-float-slow" style={{ '--r': '-1deg', animationDelay: '-4s' }}>
-        <div className="flex items-center justify-between">
-          <div>
-            <div className="text-[10px] uppercase tracking-wider text-zinc-400">К повышению</div>
-            <div className="text-2xl font-black mt-1">{ready}</div>
-          </div>
-          <div className="text-right">
-            <div className="text-[10px] uppercase tracking-wider text-zinc-400">Выговоры</div>
-            <div className="text-2xl font-black mt-1">{active}</div>
-          </div>
+// ---------- Таймер плитками: 04 д · 23 ч · 59 м · 57 с ----------
+const TimerTiles = ({ ms, dim = false }) => {
+  const safe = Math.max(0, ms);
+  const parts = [
+    [Math.floor(safe / DAY_MS), 'д'],
+    [Math.floor((safe % DAY_MS) / HOUR_MS), 'ч'],
+    [Math.floor((safe % HOUR_MS) / MIN_MS), 'м'],
+    [Math.floor((safe % MIN_MS) / 1000), 'с']
+  ];
+  return (
+    <div className="inline-flex items-center gap-1.5">
+      {parts.map(([v, l]) => (
+        <div
+          key={l}
+          className={`min-w-[44px] px-2 py-1.5 rounded-xl border text-center leading-none ${
+            dim ? 'bg-white/[0.03] border-white/5' : 'bg-white/[0.07] border-white/10'
+          }`}
+        >
+          <div className="font-mono text-[15px] font-bold text-white tabular-nums">{String(v).padStart(2, '0')}</div>
+          <div className="text-[9px] uppercase tracking-wider text-zinc-500 mt-1">{l}</div>
         </div>
-        <div className="h-1.5 rounded-full bg-white/10 mt-3 overflow-hidden">
-          <div className="h-full rounded-full bg-gradient-to-r from-zinc-500 to-white transition-all duration-700" style={{ width: `${Math.max(pct, 6)}%` }} />
-        </div>
-      </div>
+      ))}
     </div>
   );
 };
@@ -2433,12 +2455,7 @@ export default function App() {
         {/* Нижняя карточка профиля */}
         <div className="p-4 border-t border-[#222227] bg-[#09090b]/90 space-y-3">
           <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-[#111114] border border-[#222227]">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${currentRoleDef?.badgeClass}`}>
-                {isSupreme ? <Icons.EyeSupreme className="w-3.5 h-3.5" /> : <Icons.CrownWatcher className="w-3.5 h-3.5" />}
-              </span>
-              <div className="text-xs font-extrabold text-white truncate">{session.nickname}</div>
-            </div>
+            <span className="text-xs font-extrabold text-zinc-300">Выйти</span>
             <button
               onClick={() => setSession(null)}
               className="p-1.5 rounded-lg text-zinc-400 hover:text-[#ef4444] hover:bg-white/[0.05] transition cursor-pointer shrink-0"
@@ -2509,12 +2526,11 @@ export default function App() {
               >
                 <Icons.CloudDeploy className="w-4 h-4" />
               </button>
-              <div className="flex items-center gap-2 pl-3 pr-1 py-1 rounded-full bg-white/[0.06] border border-white/10">
-                <span className="hidden sm:block text-xs font-extrabold max-w-[130px] truncate">{session.nickname}</span>
+              <div className="flex items-center rounded-full bg-white/[0.06] border border-white/10">
                 <button
                   title="Выйти"
                   onClick={() => setSession(null)}
-                  className="p-1.5 rounded-full hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer"
+                  className="p-2.5 rounded-full hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer"
                 >
                   <Icons.LogoutDoor className="w-4 h-4" />
                 </button>
@@ -2954,9 +2970,7 @@ export default function App() {
                       <div
                         key={rep.id}
                         className={`rounded-[18px] p-5 border transition ${
-                          isExpired
-                            ? 'bg-[#181113]/95 border-[#ef4444]/60 shadow-[0_0_25px_rgba(239,68,68,0.18)]'
-                            : 'bg-[#111114]/90 border-[#222227]'
+                          isExpired ? 'border-[#ef4444]/50' : 'border-[#222227]'
                         }`}
                       >
                         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -2966,24 +2980,21 @@ export default function App() {
                                 {rep.helperNickname}
                               </span>
                               <span
-                                className={`px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase ${
+                                className={`px-3 py-1 rounded-full text-[10px] font-black uppercase ${
                                   rep.type === 'Строгий'
-                                    ? 'bg-[#ef4444]/15 text-[#ef4444] border border-[#ef4444]/30'
-                                    : 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+                                    ? 'bg-white text-black'
+                                    : 'bg-white/[0.07] text-zinc-200 border border-white/15'
                                 }`}
                               >
                                 {rep.type} ({rep.durationDays} дн.)
                               </span>
 
                               {isExpired ? (
-                                <span className="px-2.5 py-0.5 rounded-md bg-[#ef4444] text-white text-[10px] font-black uppercase">
-                                  СРОК ИСТЁК — СНЯТЬ ВЫГОВОР
+                                <span className="px-3 py-1 rounded-full bg-[#ef4444] text-white text-[10px] font-black uppercase animate-pulse">
+                                  СРОК ИСТЁК — СНЯТЬ
                                 </span>
                               ) : (
-                                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-[#18181d] border border-[#222227] font-mono text-xs font-bold text-white">
-                                  <Icons.ClockTimer className="w-3.5 h-3.5 text-[#ef4444]" />
-                                  {formatLiveTimer(msLeft)}
-                                </span>
+                                <TimerTiles ms={msLeft} />
                               )}
                             </div>
 
