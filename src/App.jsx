@@ -1365,6 +1365,69 @@ function logTime(ts) {
   return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
+// ---------- Парящие стеклянные виджеты (герой) ----------
+const HeroWidgets = ({ helpers, active, ready, logs }) => {
+  const bars = [30, 52, 40, 68, 48, 82, 58, 94, 72, 100, 78, 64];
+  const rows = (logs || []).slice(0, 3);
+  const pct = helpers > 0 ? Math.round((ready / helpers) * 100) : 0;
+  return (
+    <div className="relative w-full max-w-[470px] h-[400px] mx-auto select-none">
+      <div className="hh-glass absolute top-0 left-0 w-[58%] p-5 anim-float-slow" style={{ '--r': '-2deg' }}>
+        <div className="flex items-center justify-between text-zinc-400">
+          <span className="text-[10px] uppercase tracking-wider">Состав</span>
+          <Icons.TeamRoster className="w-4 h-4" />
+        </div>
+        <div className="text-5xl font-black mt-2 tracking-tighter">{helpers}</div>
+        <div className="flex items-end gap-1 h-12 mt-4">
+          {bars.map((h, i) => (
+            <div key={i} className="hh-bar flex-1" style={{ height: `${h}%`, opacity: 0.35 + (i / bars.length) * 0.65 }} />
+          ))}
+        </div>
+      </div>
+
+      <div className="hh-glass absolute top-20 right-0 w-[64%] p-4 anim-float-slow" style={{ '--r': '2deg', animationDelay: '-2s' }}>
+        <div className="text-[10px] uppercase tracking-wider text-zinc-400 mb-3">Журнал</div>
+        <div className="space-y-2.5">
+          {rows.length === 0
+            ? [0, 1, 2].map((i) => (
+                <div key={i} className="flex items-center justify-between gap-3">
+                  <div className="h-2 rounded-full bg-white/10 w-3/5" />
+                  <div className="h-2 rounded-full bg-white/5 w-1/5" />
+                </div>
+              ))
+            : rows.map((l) => (
+                <div key={l.id} className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-black text-white truncate">{l.target}</div>
+                    <div className="text-[10px] text-zinc-500 truncate">{l.action}</div>
+                  </div>
+                  <span className="shrink-0 px-2 py-0.5 rounded-full bg-white/10 text-[10px] text-zinc-300">
+                    {pad2(new Date(l.timestamp).getHours())}:{pad2(new Date(l.timestamp).getMinutes())}
+                  </span>
+                </div>
+              ))}
+        </div>
+      </div>
+
+      <div className="hh-glass absolute bottom-0 left-8 w-[72%] p-4 anim-float-slow" style={{ '--r': '-1deg', animationDelay: '-4s' }}>
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-zinc-400">К повышению</div>
+            <div className="text-2xl font-black mt-1">{ready}</div>
+          </div>
+          <div className="text-right">
+            <div className="text-[10px] uppercase tracking-wider text-zinc-400">Выговоры</div>
+            <div className="text-2xl font-black mt-1">{active}</div>
+          </div>
+        </div>
+        <div className="h-1.5 rounded-full bg-white/10 mt-3 overflow-hidden">
+          <div className="h-full rounded-full bg-gradient-to-r from-zinc-500 to-white transition-all duration-700" style={{ width: `${Math.max(pct, 6)}%` }} />
+        </div>
+      </div>
+    </div>
+  );
+};
+
 function createInitialState() {
   return {
     helpers: [],
@@ -1943,7 +2006,11 @@ export default function App() {
         </header>
 
         {/* Центральная карточка входа */}
-        <main className="relative z-10 max-w-md w-full mx-auto my-auto py-8">
+        <div className="relative z-10 max-w-6xl w-full mx-auto my-auto py-8 grid lg:grid-cols-2 gap-10 items-center">
+        <div className="hidden lg:block">
+          <HeroWidgets helpers={data.helpers.length} active={activeReprimands.length} ready={readyToPromote.length} logs={data.logs} />
+        </div>
+        <main className="w-full max-w-md mx-auto">
           <div className="bg-[#111114]/95 backdrop-blur-md border border-[#222227] rounded-[20px] p-6 sm:p-8 shadow-[0_24px_60px_rgba(0,0,0,0.85)]">
             <div className="text-center mb-7">
               <h1 className="hh-wordmark hh-wordmark-sm" data-t="HELPER HUB">
@@ -2182,6 +2249,7 @@ export default function App() {
             )}
           </div>
         </main>
+      </div>
 
         <div />
 
@@ -2286,14 +2354,14 @@ export default function App() {
       {mobileMenuOpen && (
         <div
           onClick={() => setMobileMenuOpen(false)}
-          className="fixed inset-0 bg-black/75 backdrop-blur-xs z-30 lg:hidden"
+          className="fixed inset-0 bg-black/75 backdrop-blur-xs z-30 xl:hidden"
         />
       )}
 
       {/* ЛЕВЫЙ САЙДБАР */}
       <aside
-        className={`fixed lg:sticky top-0 left-0 h-screen w-[268px] bg-[#0c0c0f]/95 backdrop-blur-md border-r border-[#222227] z-40 flex flex-col justify-between transition-transform duration-300 ${
-          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+        className={`fixed xl:hidden top-0 left-0 h-screen w-[268px] bg-[#0c0c0f]/95 backdrop-blur-md border-r border-[#222227] z-40 flex flex-col justify-between transition-transform duration-300 ${
+          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
         <div className="p-5 overflow-y-auto">
@@ -2384,40 +2452,74 @@ export default function App() {
       {/* ПРАВАЯ РАБОЧАЯ ОБЛАСТЬ */}
       <div className="flex-1 flex flex-col min-w-0 relative z-10">
         {/* Верхняя шапка — без дублирования "HELPER HUB •" */}
-        <header className="h-16 border-b border-[#222227] bg-[#09090b]/80 backdrop-blur-md sticky top-0 z-20 px-4 sm:px-8 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 rounded-xl bg-[#111114] border border-[#222227] text-zinc-300 cursor-pointer"
-            >
-              <Icons.HomeGrid className="w-4 h-4" />
-            </button>
+        <header className="sticky top-0 z-20 px-3 sm:px-6 pt-3">
+          <div className="hh-pill max-w-6xl mx-auto h-14 rounded-full pl-3 pr-2.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                onClick={() => setMobileMenuOpen(true)}
+                className="xl:hidden p-2 rounded-full bg-white/[0.06] hover:bg-white/10 text-zinc-200 cursor-pointer"
+              >
+                <Icons.HomeGrid className="w-4 h-4" />
+              </button>
+              <span className="w-8 h-8 rounded-full bg-white/[0.07] border border-white/10 flex items-center justify-center shrink-0">
+                <Icons.LogoMark />
+              </span>
+              <span className="xl:hidden text-xs font-black uppercase tracking-wider truncate">{activeTitle}</span>
+              <span className="hidden xl:block font-black tracking-wider text-sm uppercase">HELPER HUB</span>
+            </div>
 
-            <span className="text-sm font-black text-white uppercase tracking-wider"><span className="text-[#ef4444]">/</span> {activeTitle}</span>
-          </div>
+            <nav className="hidden xl:flex items-center gap-1">
+              {navGroups.flatMap((g) => g.items).map((item) => {
+                const isActive = activeTab === item.id;
+                const short = { dashboard: 'Главная', roster: 'Состав', reprimands: 'Выговоры', promotions: 'Повышения', access: 'Заявки', notes_logs: 'Логи' }[item.id] || item.label;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => setActiveTab(item.id)}
+                    className={`px-3.5 py-2 rounded-full text-[12px] font-extrabold flex items-center gap-2 cursor-pointer ${
+                      isActive ? 'bg-white text-black' : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
+                    }`}
+                  >
+                    {short}
+                    {item.badge && (
+                      <span className={`px-1.5 rounded-full text-[10px] font-black ${isActive ? 'bg-black text-white' : item.alert ? 'bg-[#ef4444] text-white' : 'bg-emerald-500 text-black'}`}>
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
 
-          <div className="flex items-center gap-2.5">
-            <span
-              title={syncStatus === 'saved' ? 'Сохранено' : syncStatus === 'offline' ? 'Нет связи с сервером' : 'Сохраняю...'}
-              className="flex items-center px-2"
-            >
+            <div className="flex items-center gap-2">
               <span
-                className={`w-2.5 h-2.5 rounded-full ${
-                  syncStatus === 'saved'
-                    ? 'bg-emerald-400 shadow-[0_0_10px_#34d399]'
-                    : syncStatus === 'offline'
-                    ? 'bg-[#ef4444] shadow-[0_0_10px_#ef4444]'
-                    : 'bg-amber-400 animate-pulse'
-                }`}
-              />
-            </span>
-            <button
-              title="Экспорт / бэкап"
-              onClick={() => setShowCloudflareModal(true)}
-              className="p-2.5 rounded-xl bg-[#111114] hover:bg-[#17171c] border border-[#222227] hover:border-[#ef4444] text-white transition cursor-pointer"
-            >
-              <Icons.CloudDeploy className="w-4 h-4 text-[#ef4444]" />
-            </button>
+                title={syncStatus === 'saved' ? 'Сохранено' : syncStatus === 'offline' ? 'Нет связи с сервером' : 'Сохраняю...'}
+                className="flex items-center px-1.5"
+              >
+                <span
+                  className={`w-2.5 h-2.5 rounded-full ${
+                    syncStatus === 'saved' ? 'bg-emerald-400 shadow-[0_0_10px_#34d399]' : syncStatus === 'offline' ? 'bg-[#ef4444] shadow-[0_0_10px_#ef4444]' : 'bg-amber-400 animate-pulse'
+                  }`}
+                />
+              </span>
+              <button
+                title="Экспорт / бэкап"
+                onClick={() => setShowCloudflareModal(true)}
+                className="p-2.5 rounded-full bg-white/[0.06] hover:bg-white/10 text-zinc-200 cursor-pointer"
+              >
+                <Icons.CloudDeploy className="w-4 h-4" />
+              </button>
+              <div className="flex items-center gap-2 pl-3 pr-1 py-1 rounded-full bg-white/[0.06] border border-white/10">
+                <span className="hidden sm:block text-xs font-extrabold max-w-[130px] truncate">{session.nickname}</span>
+                <button
+                  title="Выйти"
+                  onClick={() => setSession(null)}
+                  className="p-1.5 rounded-full hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer"
+                >
+                  <Icons.LogoutDoor className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
           </div>
         </header>
 
@@ -2427,13 +2529,31 @@ export default function App() {
           {/* ============================================================== */}
           {activeTab === 'dashboard' && (
             <div className="space-y-6">
-              <section className="hh-hero relative overflow-hidden rounded-[22px] bg-[#111114]/90 backdrop-blur-md border border-[#222227] px-6 py-14 sm:py-20 text-center shadow-2xl">
-                <div className="hh-scan" />
-                <div className="relative z-10 mx-auto">
-                  <h1 className="hh-wordmark" data-t="HELPER HUB">
-                    HELPER <em>HUB</em>
+              <section className="hh-hero relative overflow-hidden rounded-[22px] grid lg:grid-cols-2 gap-10 items-center px-6 sm:px-12 py-12 sm:py-14">
+                <div className="relative z-10">
+                  <h1 className="hh-wordmark">
+                    HELPER<br />
+                    <em>HUB</em>
                   </h1>
+                  <div className="flex flex-wrap gap-3 mt-9">
+                    <button
+                      onClick={() => {
+                        setActiveTab('reprimands');
+                        setShowAddRepModal(true);
+                      }}
+                      className="px-6 py-3.5 bg-white hover:bg-zinc-200 text-black font-black text-xs cursor-pointer"
+                    >
+                      Выдать выговор
+                    </button>
+                    <button
+                      onClick={() => setActiveTab('roster')}
+                      className="px-6 py-3.5 rounded-full bg-white/[0.06] hover:bg-white/10 border border-white/15 text-white font-black text-xs cursor-pointer"
+                    >
+                      Состав
+                    </button>
+                  </div>
                 </div>
+                <HeroWidgets helpers={data.helpers.length} active={activeReprimands.length} ready={readyToPromote.length} logs={data.logs} />
               </section>
 
               {/* Статистика в 4 карточки */}
