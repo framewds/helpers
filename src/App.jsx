@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 
 // ============================================================================
-// 1. ВСТРОЕННЫЙ ИНТЕРАКТИВНЫЙ ТОПОГРАФИЧЕСКИЙ ФОН (WebGL + 2D Canvas Fallback)
+// 1. ИНТЕРАКТИВНЫЙ ТОПОГРАФИЧЕСКИЙ ФОН (WebGL + 2D Canvas Fallback)
 // ============================================================================
 const CELL = 10;
 const RELAX = 2;
@@ -753,7 +753,7 @@ const TopographyBackground = ({
 };
 
 // ============================================================================
-// 2. КАСТОМНЫЕ ТАКТИЧЕСКИЕ SVG-ИКОНКИ
+// 2. КАСТОМНЫЕ ТАКТИЧЕСКИЕ SVG-ИКОНКИ (ВЕЗДЕ В ИНТЕРФЕЙСЕ)
 // ============================================================================
 const Icons = {
   LogoMark: () => (
@@ -823,6 +823,26 @@ const Icons = {
       <circle cx="12" cy="12" r="1" fill="currentColor" stroke="none" />
     </svg>
   ),
+  HelperBadge: ({ className = 'w-4 h-4' }) => (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8">
+      <path d="M12 3L19 7V17L12 21L5 17V7L12 3Z" strokeLinejoin="round" />
+      <path d="M9.5 9V15M14.5 9V15M9.5 12H14.5" strokeLinecap="round" />
+    </svg>
+  ),
+  JuniorAdmin: ({ className = 'w-4 h-4' }) => (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8">
+      <polygon points="12 3 14.8 8.8 21 9.7 16.5 14.1 17.6 20.3 12 17.3 6.4 20.3 7.5 14.1 3 9.7 9.2 8.8 12 3" strokeLinejoin="round" />
+    </svg>
+  ),
+  CalendarEvent: ({ className = 'w-4 h-4' }) => (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8">
+      <rect x="3" y="5" width="18" height="16" rx="2.5" />
+      <path d="M3 10H21M8 3V6.5M16 3V6.5" strokeLinecap="round" />
+      <circle cx="8.5" cy="14.5" r="1.2" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="14.5" r="1.2" fill="currentColor" stroke="none" />
+      <circle cx="15.5" cy="14.5" r="1.2" fill="currentColor" stroke="none" />
+    </svg>
+  ),
   CloudDeploy: ({ className = 'w-4 h-4' }) => (
     <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8">
       <path d="M6.5 18H18C20.2 18 22 16.2 22 14C22 11.9 20.4 10.2 18.3 10C17.6 6.6 14.6 4 11 4C7.2 4 4.1 6.8 3.6 10.5C2.1 11.1 1 12.6 1 14.3C1 16.4 2.7 18 4.8 18H6.5Z" />
@@ -877,11 +897,33 @@ const Icons = {
     <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2.2">
       <path d="M6 9L12 15L18 9" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
+  ),
+  ChevronLeft: ({ className = 'w-4 h-4' }) => (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2.2">
+      <path d="M15 6L9 12L15 18" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
+  ChevronRight: ({ className = 'w-4 h-4' }) => (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2.2">
+      <path d="M9 6L15 12L9 18" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
+  ClockTimer: ({ className = 'w-4 h-4' }) => (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8">
+      <circle cx="12" cy="13" r="8" />
+      <path d="M12 9V13L14.5 14.5M9.5 2.5H14.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
+  FileDossier: ({ className = 'w-4 h-4' }) => (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8">
+      <path d="M4 5H10L12 7H20V19H4V5Z" strokeLinejoin="round" />
+      <path d="M8 12H16M8 15.5H13" strokeLinecap="round" />
+    </svg>
   )
 };
 
 // ============================================================================
-// 3. КАСТОМНЫЙ ТАКТИЧЕСКИЙ SELECT (БЕЗ НАТИВНОГО СИНЕГО/БЕЛОГО БРАУЗЕРНОГО МЕНЮ)
+// 3. КАСТОМНЫЙ ТАКТИЧЕСКИЙ SELECT С ИКОНКАМИ
 // ============================================================================
 const TacticalSelect = ({ value, onChange, options, placeholder = 'Выберите...' }) => {
   const [open, setOpen] = useState(false);
@@ -898,6 +940,7 @@ const TacticalSelect = ({ value, onChange, options, placeholder = 'Выбери�
   }, []);
 
   const selectedOption = options.find((o) => String(o.value) === String(value));
+  const SelectedIcon = selectedOption?.icon || null;
 
   return (
     <div ref={containerRef} className="relative">
@@ -910,8 +953,11 @@ const TacticalSelect = ({ value, onChange, options, placeholder = 'Выбери�
             : 'border-[#222227] hover:border-zinc-600'
         }`}
       >
-        <span className={selectedOption ? 'text-white font-semibold truncate' : 'text-zinc-500 truncate'}>
-          {selectedOption ? selectedOption.label : placeholder}
+        <span className="flex items-center gap-2 min-w-0">
+          {SelectedIcon && <SelectedIcon className="w-4 h-4 text-[#ef4444] shrink-0" />}
+          <span className={selectedOption ? 'text-white font-semibold truncate' : 'text-zinc-500 truncate'}>
+            {selectedOption ? selectedOption.label : placeholder}
+          </span>
         </span>
         <Icons.ChevronDown
           className={`w-4 h-4 text-zinc-400 shrink-0 transition-transform duration-200 ${
@@ -921,9 +967,10 @@ const TacticalSelect = ({ value, onChange, options, placeholder = 'Выбери�
       </button>
 
       {open && (
-        <div className="absolute left-0 right-0 mt-1.5 z-50 rounded-xl bg-[#111114] border border-[#2a2a32] shadow-[0_18px_45px_rgba(0,0,0,0.9)] overflow-hidden py-1 max-h-56 overflow-y-auto">
+        <div className="absolute left-0 right-0 mt-1.5 z-50 rounded-xl bg-[#111114] border border-[#2a2a32] shadow-[0_18px_45px_rgba(0,0,0,0.92)] overflow-hidden py-1 max-h-56 overflow-y-auto">
           {options.map((opt) => {
             const isSelected = String(opt.value) === String(value);
+            const OptIcon = opt.icon || null;
             return (
               <button
                 key={String(opt.value)}
@@ -938,7 +985,16 @@ const TacticalSelect = ({ value, onChange, options, placeholder = 'Выбери�
                     : 'text-zinc-300 hover:bg-[#1a1a20] hover:text-white font-medium'
                 }`}
               >
-                <span className="truncate">{opt.label}</span>
+                <span className="flex items-center gap-2 min-w-0">
+                  {OptIcon && (
+                    <OptIcon
+                      className={`w-4 h-4 shrink-0 ${
+                        isSelected ? 'text-[#ef4444]' : 'text-zinc-400'
+                      }`}
+                    />
+                  )}
+                  <span className="truncate">{opt.label}</span>
+                </span>
                 {isSelected && <span className="w-1.5 h-1.5 rounded-full bg-[#ef4444] shrink-0" />}
               </button>
             );
@@ -950,10 +1006,224 @@ const TacticalSelect = ({ value, onChange, options, placeholder = 'Выбери�
 };
 
 // ============================================================================
-// 4. КОНСТАНТЫ РОЛЕЙ, УРОВНЕЙ ДОСТУПА И ЧИСТОЕ НАЧАЛЬНОЕ СОСТОЯНИЕ
+// 4. КАСТОМНЫЙ КАЛЕНДАРЬ (ДЕНЬ ПОСТАНОВЛЕНИЯ)
 // ============================================================================
-const STORAGE_KEY = 'helper_hub_prod_v1_state';
-const SESSION_KEY = 'helper_hub_prod_v1_session';
+const MONTHS_RU = [
+  'Январь',
+  'Февраль',
+  'Март',
+  'Апрель',
+  'Май',
+  'Июнь',
+  'Июль',
+  'Август',
+  'Сентябрь',
+  'Октябрь',
+  'Ноябрь',
+  'Декабрь'
+];
+const WEEKDAYS_RU = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+
+function toYmd(dateObj) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function parseYmdToTimestamp(ymd) {
+  if (!ymd) return Date.now();
+  const [y, m, d] = ymd.split('-').map(Number);
+  const now = new Date();
+  const dt = new Date(y, (m || 1) - 1, d || 1, now.getHours(), now.getMinutes(), now.getSeconds());
+  return Math.min(Date.now(), dt.getTime());
+}
+
+function formatYmdRu(ymd) {
+  if (!ymd) return 'Выберите дату';
+  const [y, m, d] = ymd.split('-');
+  return `${d}.${m}.${y}`;
+}
+
+const TacticalCalendarPicker = ({ value, onChange }) => {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef(null);
+
+  const initialDate = useMemo(() => {
+    if (value) {
+      const [y, m, d] = value.split('-').map(Number);
+      return new Date(y, (m || 1) - 1, d || 1);
+    }
+    return new Date();
+  }, [value]);
+
+  const [viewYear, setViewYear] = useState(initialDate.getFullYear());
+  const [viewMonth, setViewMonth] = useState(initialDate.getMonth());
+
+  useEffect(() => {
+    const onOutside = (e) => {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, []);
+
+  const today = new Date();
+  const todayYmd = toYmd(today);
+
+  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+  const firstDayRaw = new Date(viewYear, viewMonth, 1).getDay(); // 0=Sun..6=Sat
+  const startOffset = firstDayRaw === 0 ? 6 : firstDayRaw - 1; // Mon=0..Sun=6
+
+  const prevMonth = () => {
+    if (viewMonth === 0) {
+      setViewMonth(11);
+      setViewYear((y) => y - 1);
+    } else {
+      setViewMonth((m) => m - 1);
+    }
+  };
+
+  const nextMonth = () => {
+    if (viewMonth === 11) {
+      setViewMonth(0);
+      setViewYear((y) => y + 1);
+    } else {
+      setViewMonth((m) => m + 1);
+    }
+  };
+
+  const handleSelectDay = (day) => {
+    const picked = new Date(viewYear, viewMonth, day);
+    onChange(toYmd(picked));
+    setOpen(false);
+  };
+
+  const elapsedDays = useMemo(() => {
+    if (!value) return 0;
+    const ts = parseYmdToTimestamp(value);
+    return Math.max(0, Math.floor((Date.now() - ts) / (24 * 60 * 60 * 1000)));
+  }, [value]);
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        className={`w-full px-3.5 py-2.5 rounded-xl bg-[#09090b] border text-left text-xs sm:text-sm flex items-center justify-between gap-2 transition cursor-pointer ${
+          open
+            ? 'border-[#ef4444] shadow-[0_0_16px_rgba(239,68,68,0.18)]'
+            : 'border-[#222227] hover:border-zinc-600'
+        }`}
+      >
+        <span className="flex items-center gap-2 min-w-0">
+          <Icons.CalendarEvent className="w-4 h-4 text-[#ef4444] shrink-0" />
+          <span className="text-white font-semibold truncate">{formatYmdRu(value)}</span>
+        </span>
+        <span className="px-2 py-0.5 rounded-md bg-[#18181d] border border-[#222227] text-[10px] font-bold text-zinc-400 shrink-0">
+          {elapsedDays} дн.
+        </span>
+      </button>
+
+      {open && (
+        <div className="absolute right-0 sm:left-0 mt-1.5 z-50 w-[290px] rounded-2xl bg-[#111114] border border-[#2a2a32] shadow-[0_22px_55px_rgba(0,0,0,0.95)] p-3.5 space-y-3">
+          {/* Заголовок месяца и года */}
+          <div className="flex items-center justify-between">
+            <button
+              type="button"
+              onClick={prevMonth}
+              className="w-7 h-7 rounded-lg bg-[#18181d] hover:bg-[#24242b] text-zinc-300 hover:text-white flex items-center justify-center transition cursor-pointer"
+            >
+              <Icons.ChevronLeft className="w-4 h-4" />
+            </button>
+
+            <div className="text-xs font-extrabold text-white tracking-wide">
+              {MONTHS_RU[viewMonth]} {viewYear}
+            </div>
+
+            <button
+              type="button"
+              onClick={nextMonth}
+              className="w-7 h-7 rounded-lg bg-[#18181d] hover:bg-[#24242b] text-zinc-300 hover:text-white flex items-center justify-center transition cursor-pointer"
+            >
+              <Icons.ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Дни недели */}
+          <div className="grid grid-cols-7 gap-1 text-center">
+            {WEEKDAYS_RU.map((wd) => (
+              <div key={wd} className="text-[10px] font-bold uppercase text-zinc-500 py-1">
+                {wd}
+              </div>
+            ))}
+          </div>
+
+          {/* Сетка чисел */}
+          <div className="grid grid-cols-7 gap-1 text-center">
+            {Array.from({ length: startOffset }).map((_, idx) => (
+              <div key={`empty-${idx}`} className="h-8" />
+            ))}
+
+            {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => {
+              const cellDate = new Date(viewYear, viewMonth, day);
+              const cellYmd = toYmd(cellDate);
+              const isSelected = cellYmd === value;
+              const isToday = cellYmd === todayYmd;
+              const isFuture = cellDate.getTime() > today.getTime();
+
+              return (
+                <button
+                  key={day}
+                  type="button"
+                  disabled={isFuture}
+                  onClick={() => handleSelectDay(day)}
+                  className={`h-8 rounded-lg text-xs font-bold transition flex items-center justify-center ${
+                    isFuture
+                      ? 'text-zinc-700 cursor-not-allowed'
+                      : isSelected
+                      ? 'bg-[#ef4444] text-white font-black shadow-[0_0_12px_rgba(239,68,68,0.45)] cursor-pointer'
+                      : isToday
+                      ? 'bg-white/10 text-white border border-white/30 hover:bg-white hover:text-black cursor-pointer'
+                      : 'text-zinc-300 hover:bg-[#1e1e26] hover:text-white cursor-pointer'
+                  }`}
+                >
+                  {day}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Быстрая кнопка "Сегодня" */}
+          <div className="pt-2 border-t border-[#222227] flex items-center justify-between text-[11px]">
+            <span className="text-zinc-500">День постановления</span>
+            <button
+              type="button"
+              onClick={() => {
+                const nowD = new Date();
+                setViewYear(nowD.getFullYear());
+                setViewMonth(nowD.getMonth());
+                onChange(toYmd(nowD));
+                setOpen(false);
+              }}
+              className="text-white hover:text-[#ef4444] font-bold transition cursor-pointer"
+            >
+              Сегодня
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ============================================================================
+// 5. КОНСТАНТЫ РОЛЕЙ (ТОЛЬКО ХЕЛПЕР И МЛ. АДМ), УРОВНЕЙ ДОСТУПА И УТИЛИТЫ
+// ============================================================================
+const STORAGE_KEY = 'helper_hub_prod_v2_state';
+const SESSION_KEY = 'helper_hub_prod_v2_session';
 const SECRET_ACCESS_CODE = '223344';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -986,7 +1256,8 @@ const ROLE_DEFINITIONS = {
   }
 };
 
-const HELPER_RANKS = ['Мл. Хелпер', 'Хелпер', 'Ст. Хелпер', 'Зам. Главного Хелпера'];
+// ТОЛЬКО 2 РАНГА: Хелпер -> Мл. Адм (без лишних хелперов и т.п.)
+const HELPER_RANKS = ['Хелпер', 'Мл. Адм'];
 
 const NOTE_TAGS = {
   praise: {
@@ -1044,7 +1315,6 @@ function formatLiveTimer(ms) {
   return `${pad(days)}д : ${pad(hours)}ч : ${pad(mins)}м : ${pad(secs)}с`;
 }
 
-// Чистое состояние без тестовых/проверочных заявок, фейковых хелперов и фейковых выговоров
 function createInitialState() {
   return {
     helpers: [],
@@ -1055,7 +1325,7 @@ function createInitialState() {
 }
 
 // ============================================================================
-// 5. ГЛАВНЫЙ КОМПОНЕНТ ПРИЛОЖЕНИЯ
+// 6. ГЛАВНЫЙ КОМПОНЕНТ ПРИЛОЖЕНИЯ
 // ============================================================================
 export default function App() {
   const [data, setData] = useState(() => {
@@ -1112,7 +1382,7 @@ export default function App() {
   const [selectedCodeRole, setSelectedCodeRole] = useState('supreme');
   const [codeError, setCodeError] = useState('');
 
-  // Заявка в 1 поле (Игровой никнейм *)
+  // Заявка
   const [applyNick, setApplyNick] = useState('');
   const [submittedAppId, setSubmittedAppId] = useState(null);
 
@@ -1124,8 +1394,8 @@ export default function App() {
   const [showAddHelperModal, setShowAddHelperModal] = useState(false);
   const [newHelper, setNewHelper] = useState({
     nickname: '',
-    rank: 'Мл. Хелпер',
-    daysAgo: 0,
+    rank: 'Хелпер',
+    appointedDate: toYmd(new Date()),
     initialNote: ''
   });
 
@@ -1248,14 +1518,14 @@ export default function App() {
   const handleAddHelper = (e) => {
     e.preventDefault();
     if (!newHelper.nickname.trim()) return;
+    const appointedTs = parseYmdToTimestamp(newHelper.appointedDate);
     const now = Date.now();
-    const offset = Math.max(0, Number(newHelper.daysAgo) || 0) * DAY_MS;
     const item = {
       id: `h-${now}`,
       nickname: newHelper.nickname.trim(),
       rank: newHelper.rank,
-      hiredAt: now - offset,
-      lastPromotedAt: now - offset,
+      hiredAt: appointedTs,
+      lastPromotedAt: appointedTs,
       notes: newHelper.initialNote.trim()
         ? [
             {
@@ -1274,7 +1544,12 @@ export default function App() {
       helpers: [item, ...prev.helpers],
       logs: appendLog(prev, `Добавил хелпера (${item.rank})`, item.nickname)
     }));
-    setNewHelper({ nickname: '', rank: 'Мл. Хелпер', daysAgo: 0, initialNote: '' });
+    setNewHelper({
+      nickname: '',
+      rank: 'Хелпер',
+      appointedDate: toYmd(new Date()),
+      initialNote: ''
+    });
     setShowAddHelperModal(false);
     showToast(`${item.nickname} добавлен в состав`);
   };
@@ -1282,7 +1557,7 @@ export default function App() {
   const handlePromoteHelper = (helper) => {
     const idx = HELPER_RANKS.indexOf(helper.rank);
     const nextRank =
-      idx >= 0 && idx < HELPER_RANKS.length - 1 ? HELPER_RANKS[idx + 1] : helper.rank;
+      idx >= 0 && idx < HELPER_RANKS.length - 1 ? HELPER_RANKS[idx + 1] : 'Мл. Адм';
     setData((prev) => ({
       ...prev,
       helpers: prev.helpers.map((h) =>
@@ -1302,14 +1577,14 @@ export default function App() {
           : h
       )
     }));
-    showToast(`Установлено: ${daysAgo} дн. с повышения`);
+    showToast(`Установлено: ${daysAgo} дн. с постановления`);
   };
 
   const handleDeleteHelper = (helper) => {
     setData((prev) => ({
       ...prev,
       helpers: prev.helpers.filter((h) => h.id !== helper.id),
-      logs: appendLog(prev, 'Удалил хелпера из базы', helper.nickname)
+      logs: appendLog(prev, 'Удалил из состава', helper.nickname)
     }));
     if (selectedHelperId === helper.id) setSelectedHelperId(null);
     showToast(`${helper.nickname} удалён`);
@@ -1483,7 +1758,7 @@ export default function App() {
   };
 
   // ==========================================================================
-  // 6. ЭКРАН ВХОДА (ТОЛЬКО БРЕНД И ФОРМА — БЕЗ ЛИШНИХ ПЛАШЕК И ПОДПИСЕЙ)
+  // 7. ЭКРАН ВХОДА (ЧИСТЫЙ, БЕЗ ЛИШНИХ ПОДТЕКСТОВ)
   // ==========================================================================
   if (!session) {
     const currentSubmittedApp = submittedAppId
@@ -1494,7 +1769,7 @@ export default function App() {
       <div className="min-h-screen bg-[#09090b] text-white relative flex flex-col justify-between p-4 sm:p-8 font-sans selection:bg-[#ef4444] selection:text-white">
         <TopographyBackground lineColor="#27272a" levels={16} speed={0.85} scale={1.05} peak={1.1} />
 
-        {/* Верхняя шапка — только логотип */}
+        {/* Верхняя шапка — только иконка + HELPER HUB */}
         <header className="relative z-10 max-w-6xl w-full mx-auto flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-[#111114] border border-[#222227] flex items-center justify-center shadow-lg">
@@ -1544,7 +1819,7 @@ export default function App() {
               </button>
             </div>
 
-            {/* ВКЛАДКА 1: ВХОД ПО КОДУ */}
+            {/* ВКЛАДКА 1: ВХОД ПО КОДУ (БЕЗ ПОДТЕКСТОВ В КАРТОЧКАХ РОЛЕЙ) */}
             {authTab === 'code' && (
               <form onSubmit={handleCodeSubmit} className="space-y-4">
                 <div>
@@ -1555,27 +1830,22 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setSelectedCodeRole('supreme')}
-                      className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between ${
+                      className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between ${
                         selectedCodeRole === 'supreme'
                           ? 'bg-[#181214] border-[#ef4444] shadow-[0_0_18px_rgba(239,68,68,0.2)]'
                           : 'bg-[#09090b] border-[#222227] hover:border-zinc-700'
                       }`}
                     >
-                      <div className="flex items-center gap-2.5">
-                        <span className="w-7 h-7 rounded-lg bg-[#ef4444]/15 text-[#ef4444] flex items-center justify-center">
+                      <div className="flex items-center gap-3">
+                        <span className="w-8 h-8 rounded-lg bg-[#ef4444]/15 text-[#ef4444] flex items-center justify-center shrink-0">
                           <Icons.EyeSupreme className="w-4 h-4" />
                         </span>
-                        <div>
-                          <div className="text-xs font-extrabold text-white">
-                            Следящий за происходящим
-                          </div>
-                          <div className="text-[10px] text-zinc-400">
-                            Высший ранг &bull; Полный контроль и выдача ролей
-                          </div>
-                        </div>
+                        <span className="text-xs sm:text-sm font-extrabold text-white">
+                          Следящий за происходящим
+                        </span>
                       </div>
                       <span
-                        className={`w-4 h-4 rounded-full border flex items-center justify-center ${
+                        className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
                           selectedCodeRole === 'supreme'
                             ? 'border-[#ef4444] bg-[#ef4444]'
                             : 'border-zinc-600'
@@ -1590,27 +1860,22 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setSelectedCodeRole('head')}
-                      className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between ${
+                      className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between ${
                         selectedCodeRole === 'head'
                           ? 'bg-[#16161a] border-white shadow-[0_0_15px_rgba(255,255,255,0.12)]'
                           : 'bg-[#09090b] border-[#222227] hover:border-zinc-700'
                       }`}
                     >
-                      <div className="flex items-center gap-2.5">
-                        <span className="w-7 h-7 rounded-lg bg-white/10 text-white flex items-center justify-center">
+                      <div className="flex items-center gap-3">
+                        <span className="w-8 h-8 rounded-lg bg-white/10 text-white flex items-center justify-center shrink-0">
                           <Icons.CrownWatcher className="w-4 h-4" />
                         </span>
-                        <div>
-                          <div className="text-xs font-extrabold text-white">
-                            Главный следящий за хелперами
-                          </div>
-                          <div className="text-[10px] text-zinc-400">
-                            Управление составом, выговорами и повышениями
-                          </div>
-                        </div>
+                        <span className="text-xs sm:text-sm font-extrabold text-white">
+                          Главный следящий за хелперами
+                        </span>
                       </div>
                       <span
-                        className={`w-4 h-4 rounded-full border flex items-center justify-center ${
+                        className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
                           selectedCodeRole === 'head'
                             ? 'border-white bg-white'
                             : 'border-zinc-600'
@@ -1651,7 +1916,6 @@ export default function App() {
                   Войти в панель
                 </button>
 
-                {/* Одобренные следящие (появляются только после реального одобрения заявки) */}
                 {approvedWatchers.length > 0 && (
                   <div className="pt-4 mt-4 border-t border-[#222227]">
                     <div className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 mb-2.5">
@@ -1684,7 +1948,7 @@ export default function App() {
               </form>
             )}
 
-            {/* ВКЛАДКА 2: ФОРМА ЗАЯВКИ (ТОЛЬКО 1 ПОЛЕ — ИГРОВОЙ НИКНЕЙМ *) */}
+            {/* ВКЛАДКА 2: ФОРМА ЗАЯВКИ (1 ПОЛЕ) */}
             {authTab === 'apply' && (
               <div>
                 {currentSubmittedApp ? (
@@ -1710,13 +1974,12 @@ export default function App() {
                       <div>
                         <h3 className="text-sm font-extrabold text-white">
                           {currentSubmittedApp.status === 'approved'
-                            ? 'Доступ одобрен!'
+                            ? 'Доступ одобрен'
                             : currentSubmittedApp.status === 'rejected'
                             ? 'Заявка отклонена'
                             : 'Заявка отправлена'}
                         </h3>
                         <p className="text-xs text-zinc-400 mt-0.5">
-                          Никнейм:{' '}
                           <strong className="text-white">{currentSubmittedApp.nickname}</strong>
                         </p>
                       </div>
@@ -1772,8 +2035,9 @@ export default function App() {
           </div>
         </main>
 
+        {/* Чистый футер без лишнего подтекста */}
         <footer className="relative z-10 text-center text-[11px] text-zinc-600">
-          HELPER HUB &bull; Панель контроля следящих
+          HELPER HUB
         </footer>
 
         {toast && (
@@ -1787,7 +2051,7 @@ export default function App() {
   }
 
   // ==========================================================================
-  // 7. ОСНОВНОЙ ПОРТАЛ (ЧИСТЫЙ ИНТЕРФЕЙС + КАСТОМНЫЕ ВЫБОРЫ)
+  // 8. ОСНОВНОЙ ПОРТАЛ (БЕЗ ПОДТЕКСТОВ, С КАЛЕНДАРЁМ И УДАЛЕНИЕМ)
   // ==========================================================================
   const navGroups = [
     {
@@ -1835,26 +2099,39 @@ export default function App() {
       h.rank.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  // Опции для кастомных выпадающих списков
-  const helperRankOptions = HELPER_RANKS.map((r) => ({ value: r, label: r }));
+  // Только Хелпер и Мл. Адм с кастомными иконками
+  const helperRankOptions = [
+    { value: 'Хелпер', label: 'Хелпер', icon: Icons.HelperBadge },
+    { value: 'Мл. Адм', label: 'Мл. Адм', icon: Icons.JuniorAdmin }
+  ];
+
   const reprimandHelperOptions = [
-    { value: '', label: 'Выбрать из состава или указать ник ниже' },
-    ...data.helpers.map((h) => ({ value: h.id, label: `${h.nickname} (${h.rank})` }))
+    { value: '', label: 'Выбрать из состава или указать ник ниже', icon: Icons.TeamRoster },
+    ...data.helpers.map((h) => ({
+      value: h.id,
+      label: `${h.nickname} (${h.rank})`,
+      icon: h.rank === 'Мл. Адм' ? Icons.JuniorAdmin : Icons.HelperBadge
+    }))
   ];
+
   const reprimandTypeOptions = [
-    { value: 'Строгий', label: 'Строгий выговор' },
-    { value: 'Устный', label: 'Устный выговор' }
+    { value: 'Строгий', label: 'Строгий выговор', icon: Icons.ReprimandShield },
+    { value: 'Устный', label: 'Устный выговор', icon: Icons.BellAlert }
   ];
+
   const reprimandDaysOptions = [
-    { value: 3, label: '3 дня' },
-    { value: 5, label: '5 дней' },
-    { value: 7, label: '7 дней' },
-    { value: 14, label: '14 дней' }
+    { value: 3, label: '3 дня', icon: Icons.ClockTimer },
+    { value: 5, label: '5 дней', icon: Icons.ClockTimer },
+    { value: 7, label: '7 дней', icon: Icons.ClockTimer },
+    { value: 14, label: '14 дней', icon: Icons.ClockTimer }
   ];
+
   const staffRoleOptions = [
-    { value: 'watcher', label: 'Следящий за хелперами' },
-    { value: 'head', label: 'Главный следящий за хелперами' },
-    ...(isSupreme ? [{ value: 'supreme', label: 'Следящий за происходящим' }] : [])
+    { value: 'watcher', label: 'Следящий за хелперами', icon: Icons.TeamRoster },
+    { value: 'head', label: 'Главный следящий за хелперами', icon: Icons.CrownWatcher },
+    ...(isSupreme
+      ? [{ value: 'supreme', label: 'Следящий за происходящим', icon: Icons.EyeSupreme }]
+      : [])
   ];
 
   return (
@@ -1974,6 +2251,7 @@ export default function App() {
 
       {/* ПРАВАЯ РАБОЧАЯ ОБЛАСТЬ */}
       <div className="flex-1 flex flex-col min-w-0 relative z-10">
+        {/* Верхняя шапка — без дублирования "HELPER HUB •" */}
         <header className="h-16 border-b border-[#222227] bg-[#09090b]/80 backdrop-blur-md sticky top-0 z-20 px-4 sm:px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <button
@@ -1983,11 +2261,7 @@ export default function App() {
               <Icons.HomeGrid className="w-4 h-4" />
             </button>
 
-            <div className="flex items-center gap-2 text-xs sm:text-[13px]">
-              <span className="font-bold text-zinc-500 tracking-wider uppercase">HELPER HUB</span>
-              <span className="text-zinc-600">&bull;</span>
-              <span className="font-extrabold text-white">{activeTitle}</span>
-            </div>
+            <span className="text-sm font-extrabold text-white">{activeTitle}</span>
           </div>
 
           <div className="flex items-center gap-2.5">
@@ -2014,7 +2288,7 @@ export default function App() {
 
         <main className="flex-1 max-w-6xl w-full mx-auto p-4 sm:p-8 space-y-6">
           {/* ============================================================== */}
-          {/* ВКЛАДКА: ГЛАВНАЯ (БЕЗ ЛИШНЕГО ПОДЗАГОЛОВКА)                   */}
+          {/* ВКЛАДКА: ГЛАВНАЯ (БЕЗ ПОДТЕКСТОВ В КАРТОЧКАХ)                  */}
           {/* ============================================================== */}
           {activeTab === 'dashboard' && (
             <div className="space-y-6">
@@ -2035,27 +2309,27 @@ export default function App() {
                   onClick={() => setActiveTab('roster')}
                   className="bg-[#111114]/90 hover:bg-[#15151a] border border-[#222227] hover:border-zinc-600 rounded-[18px] p-5 transition cursor-pointer"
                 >
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
-                    Всего хелперов
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                      Всего хелперов
+                    </span>
+                    <Icons.TeamRoster className="w-4 h-4 text-zinc-500" />
                   </div>
                   <div className="text-3xl font-black text-white mt-2">{data.helpers.length}</div>
-                  <div className="text-[11px] text-zinc-400 mt-1">На автоматическом учёте</div>
                 </div>
 
                 <div
                   onClick={() => setActiveTab('reprimands')}
                   className="bg-[#111114]/90 hover:bg-[#15151a] border border-[#222227] hover:border-zinc-600 rounded-[18px] p-5 transition cursor-pointer"
                 >
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
-                    Активные выговоры
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                      Активные выговоры
+                    </span>
+                    <Icons.ReprimandShield className="w-4 h-4 text-zinc-500" />
                   </div>
                   <div className="text-3xl font-black text-white mt-2">
                     {activeReprimands.length}
-                  </div>
-                  <div className="text-[11px] text-[#ef4444] font-semibold mt-1">
-                    {expiredReprimands.length > 0
-                      ? `Истёк срок: ${expiredReprimands.length}`
-                      : 'Просроченных нет'}
                   </div>
                 </div>
 
@@ -2063,36 +2337,37 @@ export default function App() {
                   onClick={() => setActiveTab('promotions')}
                   className="bg-[#111114]/90 hover:bg-[#15151a] border border-[#222227] hover:border-zinc-600 rounded-[18px] p-5 transition cursor-pointer"
                 >
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
-                    Готовы к повышению
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                      Готовы к повышению
+                    </span>
+                    <Icons.PromoUp className="w-4 h-4 text-emerald-400" />
                   </div>
                   <div className="text-3xl font-black text-emerald-400 mt-2">
                     {readyToPromote.length}
                   </div>
-                  <div className="text-[11px] text-zinc-400 mt-1">Прошло 7+ дней</div>
                 </div>
 
                 <div
                   onClick={() => setActiveTab('access')}
                   className="bg-[#111114]/90 hover:bg-[#15151a] border border-[#222227] hover:border-zinc-600 rounded-[18px] p-5 transition cursor-pointer"
                 >
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
-                    Заявки на доступ
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                      Заявки на доступ
+                    </span>
+                    <Icons.AccessGate className="w-4 h-4 text-zinc-500" />
                   </div>
                   <div className="text-3xl font-black text-white mt-2">{pendingApps.length}</div>
-                  <div className="text-[11px] text-zinc-400 mt-1">Ожидают одобрения</div>
                 </div>
               </section>
 
               {/* Срочные напоминания по таймерам */}
               {(expiredReprimands.length > 0 || readyToPromote.length > 0) && (
                 <section className="rounded-[18px] bg-[#111114]/95 border border-[#ef4444]/45 p-5 space-y-3.5">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-[#ef4444]">
-                      <Icons.BellAlert className="w-4 h-4" />
-                      Срочные напоминания (
-                      {expiredReprimands.length + readyToPromote.length})
-                    </div>
+                  <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-[#ef4444]">
+                    <Icons.BellAlert className="w-4 h-4" />
+                    Срочные напоминания ({expiredReprimands.length + readyToPromote.length})
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -2109,7 +2384,6 @@ export default function App() {
                             {rep.helperNickname}{' '}
                             <span className="text-xs font-normal text-zinc-400">({rep.type})</span>
                           </div>
-                          <div className="text-xs text-zinc-400 truncate mt-0.5">{rep.reason}</div>
                         </div>
                         <button
                           onClick={() => handleRemoveReprimand(rep)}
@@ -2127,14 +2401,11 @@ export default function App() {
                       >
                         <div className="min-w-0">
                           <div className="text-[10px] font-black uppercase tracking-wider text-emerald-400">
-                            ПОРА ПОВЫШАТЬ (НЕДЕЛЯ ПРОШЛА)
+                            ПОРА ПОВЫШАТЬ (7 ДНЕЙ ПРОШЛО)
                           </div>
                           <div className="text-sm font-extrabold text-white truncate mt-0.5">
                             {h.nickname}{' '}
                             <span className="text-xs font-normal text-zinc-400">({h.rank})</span>
-                          </div>
-                          <div className="text-xs font-mono text-zinc-300 mt-0.5">
-                            {formatLiveTimer(nowTs - h.lastPromotedAt)}
                           </div>
                         </div>
                         <button
@@ -2149,11 +2420,11 @@ export default function App() {
                 </section>
               )}
 
-              {/* Основные карточки разделов */}
+              {/* Основные карточки разделов (без лишних подтекстов) */}
               <section className="grid grid-cols-1 md:grid-cols-3 gap-5">
                 <div
                   onClick={() => setActiveTab('reprimands')}
-                  className="group bg-[#111114]/90 hover:bg-[#15151a] border border-[#222227] hover:border-zinc-600 rounded-[18px] p-6 flex flex-col justify-between min-h-[190px] transition cursor-pointer"
+                  className="group bg-[#111114]/90 hover:bg-[#15151a] border border-[#222227] hover:border-zinc-600 rounded-[18px] p-6 flex flex-col justify-between min-h-[155px] transition cursor-pointer"
                 >
                   <div className="flex items-start justify-between">
                     <div className="w-11 h-11 rounded-xl bg-[#18181d] border border-[#222227] flex items-center justify-center text-zinc-300 group-hover:text-white transition">
@@ -2171,37 +2442,31 @@ export default function App() {
                         : `АКТИВНЫХ: ${activeReprimands.length}`}
                     </span>
                   </div>
-                  <div className="mt-8">
-                    <h3 className="text-lg font-extrabold text-white mb-1.5">Сроки выговоров</h3>
-                    <p className="text-xs text-zinc-400 leading-relaxed">
-                      Живой посекундный таймер до снятия выговоров и автоматические напоминания
-                    </p>
+                  <div className="mt-6">
+                    <h3 className="text-lg font-extrabold text-white">Сроки выговоров</h3>
                   </div>
                 </div>
 
                 <div
                   onClick={() => setActiveTab('promotions')}
-                  className="group bg-[#111114]/90 hover:bg-[#15151a] border border-[#222227] hover:border-zinc-600 rounded-[18px] p-6 flex flex-col justify-between min-h-[190px] transition cursor-pointer"
+                  className="group bg-[#111114]/90 hover:bg-[#15151a] border border-[#222227] hover:border-zinc-600 rounded-[18px] p-6 flex flex-col justify-between min-h-[155px] transition cursor-pointer"
                 >
                   <div className="flex items-start justify-between">
                     <div className="w-11 h-11 rounded-xl bg-[#18181d] border border-[#222227] flex items-center justify-center text-zinc-300 group-hover:text-white transition">
                       <Icons.PromoUp className="w-5 h-5" />
                     </div>
                     <span className="px-2.5 py-1 rounded-lg bg-[#18181d] border border-[#222227] text-[10px] font-extrabold uppercase text-zinc-400">
-                      7 ДНЕЙ
+                      ХЕЛПЕР &rarr; МЛ. АДМ
                     </span>
                   </div>
-                  <div className="mt-8">
-                    <h3 className="text-lg font-extrabold text-white mb-1.5">Система повышения</h3>
-                    <p className="text-xs text-zinc-400 leading-relaxed">
-                      Мл. Хелпер &rarr; Хелпер &rarr; Ст. Хелпер &rarr; ЗГХ (недельный счётчик)
-                    </p>
+                  <div className="mt-6">
+                    <h3 className="text-lg font-extrabold text-white">Система повышения</h3>
                   </div>
                 </div>
 
                 <div
                   onClick={() => setActiveTab('roster')}
-                  className="group bg-[#111114]/90 hover:bg-[#15151a] border border-[#222227] hover:border-zinc-600 rounded-[18px] p-6 flex flex-col justify-between min-h-[190px] transition cursor-pointer"
+                  className="group bg-[#111114]/90 hover:bg-[#15151a] border border-[#222227] hover:border-zinc-600 rounded-[18px] p-6 flex flex-col justify-between min-h-[155px] transition cursor-pointer"
                 >
                   <div className="flex items-start justify-between">
                     <div className="w-11 h-11 rounded-xl bg-[#18181d] border border-[#222227] flex items-center justify-center text-zinc-300 group-hover:text-white transition">
@@ -2211,53 +2476,42 @@ export default function App() {
                       {data.helpers.length} ЧЕЛ.
                     </span>
                   </div>
-                  <div className="mt-8">
-                    <h3 className="text-lg font-extrabold text-white mb-1.5">Состав и заметки</h3>
-                    <p className="text-xs text-zinc-400 leading-relaxed">
-                      Карточки хелперов, учёт дней на посту и заметки от следящих
-                    </p>
+                  <div className="mt-6">
+                    <h3 className="text-lg font-extrabold text-white">Состав и заметки</h3>
                   </div>
                 </div>
               </section>
 
-              {/* Нижний ряд быстрых действий */}
+              {/* Нижний ряд быстрых действий (без подтекстов) */}
               <section className="grid grid-cols-1 sm:grid-cols-3 gap-5">
                 <div
                   onClick={() => {
                     setActiveTab('reprimands');
                     setShowAddRepModal(true);
                   }}
-                  className="bg-[#111114]/90 hover:bg-[#15151a] border border-[#222227] hover:border-zinc-600 rounded-[18px] p-5 flex flex-col justify-between min-h-[150px] transition cursor-pointer"
+                  className="bg-[#111114]/90 hover:bg-[#15151a] border border-[#222227] hover:border-zinc-600 rounded-[18px] p-5 flex items-center gap-3.5 transition cursor-pointer"
                 >
-                  <div className="w-10 h-10 rounded-xl bg-white text-black flex items-center justify-center shadow-[0_0_20px_rgba(255,255,255,0.2)]">
+                  <div className="w-10 h-10 rounded-xl bg-white text-black flex items-center justify-center shadow-[0_0_20px_rgba(255,255,255,0.2)] shrink-0">
                     <Icons.PlusBolt className="w-5 h-5" />
                   </div>
-                  <div className="mt-5">
-                    <h4 className="text-sm font-extrabold text-white">Выдать выговор</h4>
-                    <p className="text-xs text-zinc-400 mt-1">Запустить таймер до снятия</p>
-                  </div>
+                  <h4 className="text-sm font-extrabold text-white">Выдать выговор</h4>
                 </div>
 
                 <div
                   onClick={() => setActiveTab('access')}
-                  className="bg-[#111114]/90 hover:bg-[#15151a] border border-[#222227] hover:border-zinc-600 rounded-[18px] p-5 flex flex-col justify-between min-h-[150px] transition cursor-pointer"
+                  className="bg-[#111114]/90 hover:bg-[#15151a] border border-[#222227] hover:border-zinc-600 rounded-[18px] p-5 flex items-center justify-between gap-3 transition cursor-pointer"
                 >
-                  <div className="flex items-center justify-between">
-                    <div className="w-10 h-10 rounded-xl bg-[#18181d] border border-[#222227] text-zinc-300 flex items-center justify-center">
+                  <div className="flex items-center gap-3.5">
+                    <div className="w-10 h-10 rounded-xl bg-[#18181d] border border-[#222227] text-zinc-300 flex items-center justify-center shrink-0">
                       <Icons.AccessGate className="w-5 h-5" />
                     </div>
-                    {pendingApps.length > 0 && (
-                      <span className="px-2 py-0.5 rounded-full bg-[#ef4444] text-white text-[10px] font-black">
-                        +{pendingApps.length}
-                      </span>
-                    )}
-                  </div>
-                  <div className="mt-5">
                     <h4 className="text-sm font-extrabold text-white">Заявки и роли</h4>
-                    <p className="text-xs text-zinc-400 mt-1">
-                      Одобрение доступа и управление ролями
-                    </p>
                   </div>
+                  {pendingApps.length > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-[#ef4444] text-white text-[10px] font-black">
+                      +{pendingApps.length}
+                    </span>
+                  )}
                 </div>
 
                 <div
@@ -2265,32 +2519,24 @@ export default function App() {
                     setActiveTab('roster');
                     setShowAddHelperModal(true);
                   }}
-                  className="bg-[#111114]/90 hover:bg-[#15151a] border border-[#222227] hover:border-zinc-600 rounded-[18px] p-5 flex flex-col justify-between min-h-[150px] transition cursor-pointer"
+                  className="bg-[#111114]/90 hover:bg-[#15151a] border border-[#222227] hover:border-zinc-600 rounded-[18px] p-5 flex items-center gap-3.5 transition cursor-pointer"
                 >
-                  <div className="w-10 h-10 rounded-xl bg-[#18181d] border border-[#222227] text-zinc-300 flex items-center justify-center">
+                  <div className="w-10 h-10 rounded-xl bg-[#18181d] border border-[#222227] text-zinc-300 flex items-center justify-center shrink-0">
                     <Icons.CrownWatcher className="w-5 h-5" />
                   </div>
-                  <div className="mt-5">
-                    <h4 className="text-sm font-extrabold text-white">Добавить хелпера</h4>
-                    <p className="text-xs text-zinc-400 mt-1">Поставить на 7-дневный счётчик</p>
-                  </div>
+                  <h4 className="text-sm font-extrabold text-white">Добавить хелпера</h4>
                 </div>
               </section>
             </div>
           )}
 
           {/* ============================================================== */}
-          {/* ВКЛАДКА: СОСТАВ ХЕЛПЕРОВ                                       */}
+          {/* ВКЛАДКА: СОСТАВ ХЕЛПЕРОВ (С КНОПКОЙ УДАЛЕНИЯ НА КАРТОЧКЕ)      */}
           {/* ============================================================== */}
           {activeTab === 'roster' && (
             <div className="space-y-6">
               <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <h2 className="text-2xl font-black text-white">Состав хелперов</h2>
-                  <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-                    Живые таймеры от последнего повышения и досье с заметками от следящих.
-                  </p>
-                </div>
+                <h2 className="text-2xl font-black text-white">Состав хелперов</h2>
 
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="relative">
@@ -2315,10 +2561,7 @@ export default function App() {
 
               {filteredHelpers.length === 0 ? (
                 <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-12 text-center space-y-3">
-                  <p className="text-sm font-bold text-white">Список хелперов пуст</p>
-                  <p className="text-xs text-zinc-400">
-                    Добавьте первого хелпера, чтобы запустить 7-дневный счётчик повышения и вести досье.
-                  </p>
+                  <p className="text-sm font-bold text-white">Список пуст</p>
                   <button
                     onClick={() => setShowAddHelperModal(true)}
                     className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-black font-extrabold text-xs transition cursor-pointer"
@@ -2340,6 +2583,8 @@ export default function App() {
                         r.helperNickname.toLowerCase() === helper.nickname.toLowerCase()
                     );
                     const latestNote = helper.notes?.[0];
+                    const RankIcon =
+                      helper.rank === 'Мл. Адм' ? Icons.JuniorAdmin : Icons.HelperBadge;
 
                     return (
                       <div
@@ -2354,26 +2599,40 @@ export default function App() {
                                 <h3 className="text-base font-extrabold text-white group-hover:text-[#ef4444] transition">
                                   {helper.nickname}
                                 </h3>
-                                <span className="px-2.5 py-0.5 rounded-lg bg-[#18181d] border border-[#222227] text-[11px] font-bold text-zinc-300">
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-[#18181d] border border-[#222227] text-[11px] font-bold text-zinc-300">
+                                  <RankIcon className="w-3.5 h-3.5 text-[#ef4444]" />
                                   {helper.rank}
                                 </span>
                               </div>
-                              <div className="text-xs text-zinc-400 mt-1">
-                                На посту: {daysOnPost} дн. (с {formatDateShort(helper.hiredAt)})
+                              <div className="flex items-center gap-1.5 text-xs text-zinc-400 mt-1.5">
+                                <Icons.CalendarEvent className="w-3.5 h-3.5 text-zinc-500" />
+                                <span>
+                                  Постановлен: {formatDateShort(helper.hiredAt)} ({daysOnPost} дн.)
+                                </span>
                               </div>
                             </div>
 
-                            <div className="flex flex-col items-end gap-1">
+                            <div className="flex items-center gap-1.5">
                               {isPromoReady && (
                                 <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[10px] font-extrabold uppercase">
-                                  Готов к повышению
+                                  Готов
                                 </span>
                               )}
                               {helperReps.length > 0 && (
                                 <span className="px-2 py-0.5 rounded-md bg-[#ef4444]/15 border border-[#ef4444]/30 text-[#ef4444] text-[10px] font-extrabold uppercase">
-                                  Выговоров: {helperReps.length}
+                                  Выг: {helperReps.length}
                                 </span>
                               )}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDeleteHelper(helper);
+                                }}
+                                className="p-1.5 rounded-lg bg-[#18181d] hover:bg-[#ef4444]/20 border border-[#222227] text-zinc-400 hover:text-[#ef4444] transition cursor-pointer"
+                              >
+                                <Icons.TrashBin className="w-3.5 h-3.5" />
+                              </button>
                             </div>
                           </div>
 
@@ -2398,27 +2657,26 @@ export default function App() {
                             </div>
                           </div>
 
-                          <div className="p-3 rounded-xl bg-[#09090b] border border-[#222227]">
-                            <div className="flex items-center justify-between text-[10px] text-zinc-500 mb-1">
-                              <span className="font-bold uppercase tracking-wider">
-                                Заметки ({helper.notes?.length || 0})
-                              </span>
-                              {latestNote && (
+                          {latestNote && (
+                            <div className="p-3 rounded-xl bg-[#09090b] border border-[#222227]">
+                              <div className="flex items-center justify-between text-[10px] text-zinc-500 mb-1">
+                                <span className="font-bold uppercase tracking-wider">
+                                  Заметки ({helper.notes?.length || 0})
+                                </span>
                                 <span className={NOTE_TAGS[latestNote.tag]?.text || 'text-zinc-400'}>
                                   {NOTE_TAGS[latestNote.tag]?.label}
                                 </span>
-                              )}
+                              </div>
+                              <p className="text-xs text-zinc-300 line-clamp-2">{latestNote.text}</p>
                             </div>
-                            <p className="text-xs text-zinc-300 line-clamp-2">
-                              {latestNote
-                                ? latestNote.text
-                                : 'Заметок пока нет. Нажмите на карточку, чтобы добавить.'}
-                            </p>
-                          </div>
+                          )}
                         </div>
 
                         <div className="flex items-center justify-between pt-2 border-t border-[#222227] text-xs">
-                          <span className="text-zinc-400">Нажмите для заметок</span>
+                          <span className="inline-flex items-center gap-1.5 text-zinc-400">
+                            <Icons.FileDossier className="w-3.5 h-3.5" />
+                            Заметки ({helper.notes?.length || 0})
+                          </span>
                           <span className="text-white font-bold">Открыть досье &rarr;</span>
                         </div>
                       </div>
@@ -2435,12 +2693,7 @@ export default function App() {
           {activeTab === 'reprimands' && (
             <div className="space-y-6">
               <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <h2 className="text-2xl font-black text-white">Сроки выговоров</h2>
-                  <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-                    Обратный отсчёт до снятия наказания. По окончании срока загорается уведомление о снятии.
-                  </p>
-                </div>
+                <h2 className="text-2xl font-black text-white">Сроки выговоров</h2>
                 <button
                   onClick={() => setShowAddRepModal(true)}
                   className="px-5 py-3 rounded-xl bg-white hover:bg-zinc-200 text-black font-extrabold text-xs flex items-center gap-2 transition cursor-pointer shrink-0"
@@ -2454,9 +2707,6 @@ export default function App() {
                 {activeReprimands.length === 0 ? (
                   <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-12 text-center">
                     <p className="text-sm font-bold text-white">Активных выговоров нет</p>
-                    <p className="text-xs text-zinc-400 mt-1">
-                      У состава нет действующих взысканий.
-                    </p>
                   </div>
                 ) : (
                   activeReprimands.map((rep) => {
@@ -2493,10 +2743,11 @@ export default function App() {
 
                               {isExpired ? (
                                 <span className="px-2.5 py-0.5 rounded-md bg-[#ef4444] text-white text-[10px] font-black uppercase">
-                                  СРОК ИСТЁК — СНЯТЬ ВЫГОВОР!
+                                  СРОК ИСТЁК — СНЯТЬ ВЫГОВОР
                                 </span>
                               ) : (
-                                <span className="px-2.5 py-0.5 rounded-md bg-[#18181d] border border-[#222227] font-mono text-xs font-bold text-white">
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-[#18181d] border border-[#222227] font-mono text-xs font-bold text-white">
+                                  <Icons.ClockTimer className="w-3.5 h-3.5 text-[#ef4444]" />
                                   {formatLiveTimer(msLeft)}
                                 </span>
                               )}
@@ -2551,19 +2802,12 @@ export default function App() {
           )}
 
           {/* ============================================================== */}
-          {/* ВКЛАДКА: ПОВЫШЕНИЯ (7 ДНЕЙ)                                    */}
+          {/* ВКЛАДКА: ПОВЫШЕНИЯ (7 ДНЕЙ) С КНОПКОЙ УДАЛЕНИЯ НА КАРТОЧКЕ     */}
           {/* ============================================================== */}
           {activeTab === 'promotions' && (
             <div className="space-y-6">
               <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <h2 className="text-2xl font-black text-white">
-                    Недельный трекер повышений (7 дней)
-                  </h2>
-                  <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-                    Автоматический отсчёт 7 суток с назначения или последнего повышения.
-                  </p>
-                </div>
+                <h2 className="text-2xl font-black text-white">Повышения (7 дней)</h2>
                 <button
                   onClick={() => setShowAddHelperModal(true)}
                   className="px-5 py-3 rounded-xl bg-white hover:bg-zinc-200 text-black font-extrabold text-xs flex items-center gap-2 transition cursor-pointer shrink-0"
@@ -2575,7 +2819,7 @@ export default function App() {
 
               {data.helpers.length === 0 ? (
                 <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-12 text-center text-xs text-zinc-400">
-                  Нет хелперов на отслеживании. Добавьте хелпера в разделе «Состав хелперов».
+                  Список пуст
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -2585,6 +2829,8 @@ export default function App() {
                     const isReady = msElapsed >= 7 * DAY_MS;
                     const daysDecimal = Math.min(7, +(msElapsed / DAY_MS).toFixed(1));
                     const pct = Math.min(100, Math.round((msElapsed / (7 * DAY_MS)) * 100));
+                    const RankIcon =
+                      helper.rank === 'Мл. Адм' ? Icons.JuniorAdmin : Icons.HelperBadge;
 
                     return (
                       <div
@@ -2598,28 +2844,41 @@ export default function App() {
                         <div className="space-y-3">
                           <div className="flex items-start justify-between gap-2">
                             <div>
-                              <div className="flex items-center gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
                                 <h3 className="text-base font-extrabold text-white">
                                   {helper.nickname}
                                 </h3>
-                                <span className="px-2.5 py-0.5 rounded-lg bg-[#18181d] border border-[#222227] text-[11px] font-bold text-zinc-300">
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-[#18181d] border border-[#222227] text-[11px] font-bold text-zinc-300">
+                                  <RankIcon className="w-3.5 h-3.5 text-[#ef4444]" />
                                   {helper.rank}
                                 </span>
                               </div>
-                              <p className="text-xs text-zinc-400 mt-1">
-                                Последнее повышение: {formatDateTime(helper.lastPromotedAt)}
-                              </p>
+                              <div className="flex items-center gap-1.5 text-xs text-zinc-400 mt-1.5">
+                                <Icons.CalendarEvent className="w-3.5 h-3.5 text-zinc-500" />
+                                <span>Постановлен: {formatDateShort(helper.hiredAt)}</span>
+                              </div>
                             </div>
 
-                            {isReady ? (
-                              <span className="px-2.5 py-1 rounded-lg bg-emerald-500 text-black text-[10px] font-black uppercase">
-                                ПОРА ПОВЫШАТЬ!
-                              </span>
-                            ) : (
-                              <span className="px-2.5 py-1 rounded-lg bg-[#18181d] border border-[#222227] font-mono text-[11px] font-bold text-zinc-300">
-                                Осталось: {formatLiveTimer(msRemaining)}
-                              </span>
-                            )}
+                            <div className="flex items-center gap-1.5">
+                              {isReady ? (
+                                <span className="px-2.5 py-1 rounded-lg bg-emerald-500 text-black text-[10px] font-black uppercase">
+                                  ПОРА ПОВЫШАТЬ
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#18181d] border border-[#222227] font-mono text-[11px] font-bold text-zinc-300">
+                                  <Icons.ClockTimer className="w-3.5 h-3.5 text-zinc-400" />
+                                  {formatLiveTimer(msRemaining)}
+                                </span>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteHelper(helper)}
+                                className="p-1.5 rounded-lg bg-[#18181d] hover:bg-[#ef4444]/20 border border-[#222227] text-zinc-400 hover:text-[#ef4444] transition cursor-pointer"
+                              >
+                                <Icons.TrashBin className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </div>
 
                           <div className="space-y-1.5">
@@ -2645,8 +2904,9 @@ export default function App() {
                         <div className="flex items-center justify-between pt-3 border-t border-[#222227] gap-2">
                           <button
                             onClick={() => setSelectedHelperId(helper.id)}
-                            className="text-xs font-semibold text-zinc-400 hover:text-white underline cursor-pointer"
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-white underline cursor-pointer"
                           >
+                            <Icons.FileDossier className="w-3.5 h-3.5" />
                             Заметки ({helper.notes?.length || 0})
                           </button>
 
@@ -2659,7 +2919,7 @@ export default function App() {
                             }`}
                           >
                             <Icons.PromoUp className="w-3.5 h-3.5" />
-                            {isReady ? 'Повысить ранг' : 'Повысить досрочно'}
+                            {helper.rank === 'Хелпер' ? 'Повысить до Мл. Адм' : 'Сбросить таймер'}
                           </button>
                         </div>
                       </div>
@@ -2677,9 +2937,6 @@ export default function App() {
             <div className="space-y-6">
               <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-6">
                 <h2 className="text-2xl font-black text-white">Заявки на доступ и роли</h2>
-                <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-                  Одобрение реальных заявок по никнейму и назначение ролей следящих.
-                </p>
               </div>
 
               <div className="space-y-3">
@@ -2689,7 +2946,7 @@ export default function App() {
 
                 {pendingApps.length === 0 ? (
                   <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-8 text-center text-xs text-zinc-400">
-                    Новых заявок на рассмотрении нет.
+                    Новых заявок нет
                   </div>
                 ) : (
                   pendingApps.map((app) => (
@@ -2700,7 +2957,7 @@ export default function App() {
                       <div>
                         <div className="text-base font-extrabold text-white">{app.nickname}</div>
                         <div className="text-[11px] text-zinc-400 mt-1">
-                          Заявка подана: {formatDateTime(app.createdAt)}
+                          {formatDateTime(app.createdAt)}
                         </div>
                       </div>
 
@@ -2709,7 +2966,7 @@ export default function App() {
                           onClick={() => handleAppDecision(app, 'approved', 'watcher')}
                           className="px-3.5 py-2.5 rounded-xl bg-[#18181d] hover:bg-emerald-500 hover:text-black border border-[#222227] text-white font-bold text-xs transition cursor-pointer"
                         >
-                          Одобрить: Следящий за хелперами
+                          Следящий за хелперами
                         </button>
 
                         {isHeadOrAbove && (
@@ -2717,7 +2974,7 @@ export default function App() {
                             onClick={() => handleAppDecision(app, 'approved', 'head')}
                             className="px-3.5 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-black font-extrabold text-xs transition cursor-pointer"
                           >
-                            Одобрить: Гл. следящий за хелперами
+                            Гл. следящий за хелперами
                           </button>
                         )}
 
@@ -2726,7 +2983,7 @@ export default function App() {
                             onClick={() => handleAppDecision(app, 'approved', 'supreme')}
                             className="px-3.5 py-2.5 rounded-xl bg-[#ef4444] hover:bg-red-500 text-white font-extrabold text-xs transition cursor-pointer"
                           >
-                            Одобрить: Следящий за происходящим
+                            Следящий за происходящим
                           </button>
                         )}
 
@@ -2744,12 +3001,12 @@ export default function App() {
 
               <div className="space-y-3 pt-2">
                 <h3 className="text-[11px] font-bold uppercase tracking-widest text-zinc-500 px-1">
-                  Действующий состав следящих ({approvedWatchers.length})
+                  Состав следящих ({approvedWatchers.length})
                 </h3>
                 <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px]">
                   {approvedWatchers.length === 0 ? (
                     <div className="p-6 text-center text-xs text-zinc-500">
-                      Нет одобренных пользователей.
+                      Нет одобренных пользователей
                     </div>
                   ) : (
                     <div className="divide-y divide-[#222227]">
@@ -2773,7 +3030,7 @@ export default function App() {
 
                             {isHeadOrAbove && (
                               <div className="flex flex-wrap items-center gap-2">
-                                <div className="w-60">
+                                <div className="w-64">
                                   <TacticalSelect
                                     value={staff.roleKey || 'watcher'}
                                     onChange={(val) => handleChangeStaffRole(staff.id, val)}
@@ -2806,15 +3063,12 @@ export default function App() {
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div className="space-y-4">
                 <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-5">
-                  <h2 className="text-lg font-black text-white">Лента заметок о хелперах</h2>
-                  <p className="text-xs text-zinc-400 mt-0.5">
-                    Все записи и характеристики от следящих
-                  </p>
+                  <h2 className="text-lg font-black text-white">Заметки о составе</h2>
                 </div>
 
                 {data.helpers.flatMap((h) => h.notes || []).length === 0 ? (
                   <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-8 text-center text-xs text-zinc-500">
-                    Заметок о хелперах пока нет.
+                    Заметок нет
                   </div>
                 ) : (
                   <div className="space-y-3">
@@ -2851,7 +3105,7 @@ export default function App() {
                               </span>
                             </div>
                             <p className="text-xs text-zinc-300 leading-relaxed">{note.text}</p>
-                            <div className="text-[11px] text-zinc-500">Автор: {note.author}</div>
+                            <div className="text-[11px] text-zinc-500">{note.author}</div>
                           </div>
                         );
                       })}
@@ -2862,16 +3116,11 @@ export default function App() {
               <div className="space-y-4">
                 <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-5">
                   <h2 className="text-lg font-black text-white">Журнал действий</h2>
-                  <p className="text-xs text-zinc-400 mt-0.5">
-                    История изменений, выговоров и выдачи ролей
-                  </p>
                 </div>
 
                 <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] divide-y divide-[#222227]">
                   {(data.logs || []).length === 0 ? (
-                    <div className="p-8 text-center text-xs text-zinc-500">
-                      Журнал действий пуст.
-                    </div>
+                    <div className="p-8 text-center text-xs text-zinc-500">Журнал пуст</div>
                   ) : (
                     (data.logs || []).map((log) => (
                       <div
@@ -2897,7 +3146,7 @@ export default function App() {
       </div>
 
       {/* ==================================================================== */}
-      {/* МОДАЛКА 1: ДОСЬЕ ХЕЛПЕРА И ЗАМЕТКИ                                  */}
+      {/* МОДАЛКА 1: ДОСЬЕ И ЗАМЕТКИ                                           */}
       {/* ==================================================================== */}
       {selectedHelper && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
@@ -2911,8 +3160,8 @@ export default function App() {
                   </span>
                 </div>
                 <p className="text-xs text-zinc-400 mt-1">
-                  Назначен: {formatDateShort(selectedHelper.hiredAt)} (
-                  {Math.max(0, Math.floor((nowTs - selectedHelper.hiredAt) / DAY_MS))} дн. на посту)
+                  Постановлен: {formatDateShort(selectedHelper.hiredAt)} (
+                  {Math.max(0, Math.floor((nowTs - selectedHelper.hiredAt) / DAY_MS))} дн.)
                 </p>
               </div>
               <button
@@ -2926,7 +3175,7 @@ export default function App() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="p-3.5 rounded-2xl bg-[#09090b] border border-[#222227]">
                 <div className="text-[10px] font-bold uppercase text-zinc-500">
-                  С последнего повышения
+                  С постановления
                 </div>
                 <div className="text-xs font-mono font-black text-white mt-1.5">
                   {formatLiveTimer(nowTs - selectedHelper.lastPromotedAt)}
@@ -2941,7 +3190,7 @@ export default function App() {
                   Повысить ранг
                 </div>
                 <div className="text-xs font-bold text-white mt-1">
-                  Сбросить 7-дн. счётчик &rarr;
+                  {selectedHelper.rank === 'Хелпер' ? 'До Мл. Адм' : 'Сбросить 7 дн.'} &rarr;
                 </div>
               </button>
 
@@ -2961,7 +3210,7 @@ export default function App() {
 
             {isHeadOrAbove && (
               <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#09090b] border border-[#222227] text-[11px]">
-                <span className="text-zinc-400">Корректировка дней с повышения:</span>
+                <span className="text-zinc-400">Корректировка дней:</span>
                 <div className="flex items-center gap-1.5">
                   {[0, 3, 6, 7].map((d) => (
                     <button
@@ -2981,7 +3230,7 @@ export default function App() {
               className="space-y-3 bg-[#09090b] border border-[#222227] rounded-2xl p-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-bold text-white">Новая заметка в досье</span>
+                <span className="text-xs font-bold text-white">Новая заметка</span>
                 <div className="flex flex-wrap gap-1.5">
                   {Object.entries(NOTE_TAGS).map(([key, meta]) => (
                     <button
@@ -3004,7 +3253,7 @@ export default function App() {
                 <input
                   type="text"
                   required
-                  placeholder="Текст заметки о работе хелпера..."
+                  placeholder="Текст заметки..."
                   value={noteText}
                   onChange={(e) => setNoteText(e.target.value)}
                   className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#111114] border border-[#222227] focus:border-zinc-500 focus:outline-none text-xs text-white placeholder-zinc-600"
@@ -3020,11 +3269,11 @@ export default function App() {
 
             <div className="space-y-2.5">
               <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
-                История заметок ({selectedHelper.notes?.length || 0})
+                Заметки ({selectedHelper.notes?.length || 0})
               </div>
               {(selectedHelper.notes || []).length === 0 ? (
                 <div className="p-6 text-center text-xs text-zinc-500 bg-[#09090b] rounded-2xl border border-[#222227]">
-                  Заметок по этому хелперу пока нет.
+                  Заметок нет
                 </div>
               ) : (
                 (selectedHelper.notes || []).map((note) => {
@@ -3068,7 +3317,7 @@ export default function App() {
                   className="text-xs text-zinc-500 hover:text-[#ef4444] flex items-center gap-1.5 transition cursor-pointer"
                 >
                   <Icons.TrashBin className="w-3.5 h-3.5" />
-                  Удалить хелпера из состава
+                  Удалить из состава
                 </button>
               </div>
             )}
@@ -3077,7 +3326,7 @@ export default function App() {
       )}
 
       {/* ==================================================================== */}
-      {/* МОДАЛКА 2: ДОБАВИТЬ ХЕЛПЕРА (С КАСТОМНЫМ ВЫБОРОМ РАНГА)              */}
+      {/* МОДАЛКА 2: ДОБАВИТЬ ХЕЛПЕРА (ХЕЛПЕР / МЛ. АДМ + КАЛЕНДАРЬ)           */}
       {/* ==================================================================== */}
       {showAddHelperModal && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
@@ -3121,26 +3370,22 @@ export default function App() {
 
                 <div>
                   <label className="block text-[11px] font-bold uppercase text-zinc-400 mb-1.5">
-                    Уже отстоял (дней)
+                    День постановления
                   </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={60}
-                    value={newHelper.daysAgo}
-                    onChange={(e) => setNewHelper({ ...newHelper, daysAgo: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090b] border border-[#222227] focus:border-zinc-500 focus:outline-none text-sm text-white"
+                  <TacticalCalendarPicker
+                    value={newHelper.appointedDate}
+                    onChange={(ymd) => setNewHelper({ ...newHelper, appointedDate: ymd })}
                   />
                 </div>
               </div>
 
               <div>
                 <label className="block text-[11px] font-bold uppercase text-zinc-400 mb-1.5">
-                  Начальная заметка
+                  Заметка
                 </label>
                 <input
                   type="text"
-                  placeholder="Комментарий при назначении..."
+                  placeholder="Комментарий..."
                   value={newHelper.initialNote}
                   onChange={(e) => setNewHelper({ ...newHelper, initialNote: e.target.value })}
                   className="w-full px-4 py-2.5 rounded-xl bg-[#09090b] border border-[#222227] focus:border-zinc-500 focus:outline-none text-sm text-white"
@@ -3168,7 +3413,7 @@ export default function App() {
       )}
 
       {/* ==================================================================== */}
-      {/* МОДАЛКА 3: ВЫДАТЬ ВЫГОВОР (С КАСТОМНЫМИ ВЫПАДАЮЩИМИ СПИСКАМИ)        */}
+      {/* МОДАЛКА 3: ВЫДАТЬ ВЫГОВОР                                            */}
       {/* ==================================================================== */}
       {showAddRepModal && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
@@ -3204,7 +3449,7 @@ export default function App() {
                   <input
                     type="text"
                     required={!newRep.helperId}
-                    placeholder="Введите никнейм хелпера..."
+                    placeholder="Введите никнейм..."
                     value={newRep.customNick}
                     onChange={(e) => setNewRep({ ...newRep, customNick: e.target.value })}
                     className="w-full px-4 py-2.5 rounded-xl bg-[#09090b] border border-[#222227] focus:border-zinc-500 focus:outline-none text-sm text-white"
@@ -3243,7 +3488,7 @@ export default function App() {
                 <input
                   type="text"
                   required
-                  placeholder="Укажите причину наказания..."
+                  placeholder="Укажите причину..."
                   value={newRep.reason}
                   onChange={(e) => setNewRep({ ...newRep, reason: e.target.value })}
                   className="w-full px-4 py-2.5 rounded-xl bg-[#09090b] border border-[#222227] focus:border-zinc-500 focus:outline-none text-sm text-white"
@@ -3271,7 +3516,7 @@ export default function App() {
       )}
 
       {/* ==================================================================== */}
-      {/* МОДАЛКА 4: CLOUDFLARE PAGES И БЭКАП БАЗЫ                             */}
+      {/* МОДАЛКА 4: БЭКАП БАЗЫ                                               */}
       {/* ==================================================================== */}
       {showCloudflareModal && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
@@ -3279,7 +3524,7 @@ export default function App() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <Icons.CloudDeploy className="w-5 h-5 text-[#ef4444]" />
-                <h3 className="text-lg font-black text-white">Бэкап базы и перенос данных</h3>
+                <h3 className="text-lg font-black text-white">Экспорт и бэкап базы</h3>
               </div>
               <button
                 onClick={() => setShowCloudflareModal(false)}
@@ -3314,15 +3559,12 @@ export default function App() {
 
             <div className="space-y-2.5 bg-[#09090b] border border-[#222227] rounded-2xl p-4">
               <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                Команды для сборки и запуска сервера (Railway / Node.js):
+                Команды сборки и запуска:
               </div>
 
               {[
-                { label: '1. Сборка проекта:', cmd: 'npm run build' },
-                {
-                  label: '2. Запуск продакшн-сервера:',
-                  cmd: 'npm start'
-                }
+                { label: '1. Сборка:', cmd: 'npm run build' },
+                { label: '2. Запуск:', cmd: 'npm start' }
               ].map((item) => (
                 <div key={item.cmd} className="space-y-1">
                   <div className="text-[11px] text-zinc-400">{item.label}</div>

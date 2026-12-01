@@ -13,7 +13,6 @@
   }
 }
 
-/* Кастомный тёмный скроллбар */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
