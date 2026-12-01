@@ -1315,6 +1315,56 @@ function formatLiveTimer(ms) {
   return `${pad(days)}д : ${pad(hours)}ч : ${pad(mins)}м : ${pad(secs)}с`;
 }
 
+// ---------- Пустое состояние (иллюстрация + текст + кнопка) ----------
+const EmptyState = ({ title, hint, action, compact = false }) => (
+  <div
+    className={`empty-dots anim-in bg-[#111114]/90 border border-[#222227] rounded-[18px] text-center flex flex-col items-center ${
+      compact ? 'p-8' : 'p-12'
+    }`}
+  >
+    <div className="relative w-28 h-20 mb-5 anim-float">
+      <div className="absolute inset-x-2 top-3 h-16 rounded-xl bg-[#15151a] border border-[#222227] -rotate-6" />
+      <div className="absolute inset-x-2 top-3 h-16 rounded-xl bg-[#15151a] border border-[#222227] rotate-6" />
+      <div className="absolute inset-x-0 top-0 h-16 rounded-xl bg-[#18181d] border border-[#2c2c34] p-3 space-y-2 text-left">
+        <div className="h-1.5 w-3/4 rounded-full bg-zinc-600" />
+        <div className="h-1.5 w-1/2 rounded-full bg-zinc-700" />
+        <div className="h-4 rounded-md bg-[#222228]" />
+      </div>
+    </div>
+    <p className="text-sm font-black text-white">{title}</p>
+    {hint && <p className="text-[11px] text-zinc-500 mt-1.5 max-w-xs leading-relaxed">{hint}</p>}
+    {action && (
+      <button
+        onClick={action.onClick}
+        className="mt-5 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-black font-extrabold text-xs cursor-pointer"
+      >
+        {action.label}
+      </button>
+    )}
+  </div>
+);
+
+// ---------- Журнал: категории ----------
+const LOG_CATS = {
+  roster: 'Состав',
+  reprimand: 'Выговоры',
+  note: 'Заметки',
+  access: 'Доступ'
+};
+function logCategory(l) {
+  if (l.type && LOG_CATS[l.type]) return l.type;
+  const a = (l.action || '').toLowerCase();
+  if (a.includes('выговор')) return 'reprimand';
+  if (a.includes('заметк')) return 'note';
+  if (/доступ|роль|заявк|одобр|отклон/.test(a)) return 'access';
+  return 'roster';
+}
+const pad2 = (n) => String(n).padStart(2, '0');
+function logTime(ts) {
+  const d = new Date(ts);
+  return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
 function createInitialState() {
   return {
     helpers: [],
@@ -1331,12 +1381,66 @@ export default function App() {
   const [data, setData] = useState(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) return JSON.parse(raw);
+      if (raw) return { ...createInitialState(), ...JSON.parse(raw) };
     } catch (err) {
       console.error(err);
     }
     return createInitialState();
   });
+  // синхронизация с сервером: 'loading' | 'saving' | 'saved' | 'offline'
+  const [syncStatus, setSyncStatus] = useState('loading');
+  const [hydrated, setHydrated] = useState(false);
+  const revRef = useRef(0);
+  const skipSaveRef = useRef(false);
+  const pendingRef = useRef(false);
+
+  // первая загрузка с сервера (если на сервере пусто — отправляем локальные данные)
+  useEffect(() => {
+    let dead = false;
+    (async () => {
+      try {
+        const r = await fetch('/api/state', { cache: 'no-store' });
+        if (!r.ok) throw new Error('bad status');
+        const j = await r.json();
+        if (dead) return;
+        if (j.data) {
+          revRef.current = j.rev;
+          skipSaveRef.current = true;
+          setData({ ...createInitialState(), ...j.data });
+        }
+        setSyncStatus('saved');
+      } catch {
+        if (!dead) setSyncStatus('offline');
+      } finally {
+        if (!dead) setHydrated(true);
+      }
+    })();
+    return () => {
+      dead = true;
+    };
+  }, []);
+
+  // подтягиваем изменения других людей раз в 10 секунд
+  useEffect(() => {
+    if (!hydrated) return;
+    const id = setInterval(async () => {
+      if (pendingRef.current || document.hidden) return;
+      try {
+        const r = await fetch('/api/state', { cache: 'no-store' });
+        if (!r.ok) return;
+        const j = await r.json();
+        if (j.data && j.rev > revRef.current && !pendingRef.current) {
+          revRef.current = j.rev;
+          skipSaveRef.current = true;
+          setData({ ...createInitialState(), ...j.data });
+        }
+        setSyncStatus((st) => (st === 'offline' ? 'saved' : st));
+      } catch {
+        setSyncStatus('offline');
+      }
+    }, 10000);
+    return () => clearInterval(id);
+  }, [hydrated]);
 
   const [session, setSession] = useState(() => {
     try {
@@ -1350,11 +1454,36 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); // локальная копия на всякий случай
     } catch (err) {
       console.error(err);
     }
-  }, [data]);
+    if (!hydrated) return;
+    if (skipSaveRef.current) {
+      skipSaveRef.current = false;
+      return;
+    }
+    pendingRef.current = true;
+    setSyncStatus('saving');
+    const t = setTimeout(async () => {
+      try {
+        const r = await fetch('/api/state', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ data })
+        });
+        if (!r.ok) throw new Error('save failed');
+        const j = await r.json();
+        revRef.current = j.rev;
+        setSyncStatus('saved');
+      } catch {
+        setSyncStatus('offline');
+      } finally {
+        pendingRef.current = false;
+      }
+    }, 500);
+    return () => clearTimeout(t);
+  }, [data, hydrated]);
 
   useEffect(() => {
     try {
@@ -1427,7 +1556,7 @@ export default function App() {
       target,
       timestamp: Date.now()
     };
-    return [item, ...(prev.logs || [])].slice(0, 80);
+    return [item, ...(prev.logs || [])].slice(0, 2000);
   };
 
   const activeReprimands = useMemo(
@@ -1738,7 +1867,7 @@ export default function App() {
       try {
         const parsed = JSON.parse(ev.target.result);
         if (parsed.helpers && parsed.reprimands) {
-          setData(parsed);
+          setData({ ...createInitialState(), ...parsed });
           showToast('База успешно импортирована');
         } else {
           showToast('Некорректный файл', 'error');
@@ -1749,6 +1878,41 @@ export default function App() {
     };
     reader.readAsText(file);
     e.target.value = '';
+  };
+
+  const [logFilter, setLogFilter] = useState('all');
+  const logCounts = useMemo(() => {
+    const c = { all: (data.logs || []).length };
+    Object.keys(LOG_CATS).forEach((k) => (c[k] = 0));
+    (data.logs || []).forEach((l) => {
+      c[logCategory(l)] += 1;
+    });
+    return c;
+  }, [data.logs]);
+  const visibleLogs = useMemo(
+    () => (data.logs || []).filter((l) => logFilter === 'all' || logCategory(l) === logFilter),
+    [data.logs, logFilter]
+  );
+
+  const handleDownloadLogs = () => {
+    const text = visibleLogs
+      .map((l) => `[${logTime(l.timestamp)}] [${LOG_CATS[logCategory(l)]}] ${l.actor} ${l.action}: ${l.target}`)
+      .join('\n');
+    const blob = new Blob([text || 'Журнал пуст'], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `helper-hub-log-${new Date().toISOString().slice(0, 10)}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Журнал скачан');
+  };
+
+  const handleClearLogs = () => {
+    if (!window.confirm('Очистить весь журнал? Это действие нельзя отменить.')) return;
+    setData((prev) => ({ ...prev, logs: [] }));
+    setLogFilter('all');
+    showToast('Журнал очищен');
   };
 
   const copyCommand = (cmd) => {
@@ -2041,7 +2205,7 @@ export default function App() {
         </footer>
 
         {toast && (
-          <div className="fixed bottom-5 right-5 z-50 bg-[#111114] border border-[#222227] text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2.5 text-xs">
+          <div className="anim-toast fixed bottom-5 right-5 z-50 bg-[#111114] border border-[#222227] text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2.5 text-xs">
             <span className="w-2 h-2 rounded-full bg-[#ef4444]" />
             {toast.text}
           </div>
@@ -2265,6 +2429,21 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2.5">
+            <span
+              title="Состояние синхронизации с сервером"
+              className="hidden sm:flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-wider text-zinc-500"
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  syncStatus === 'saved'
+                    ? 'bg-emerald-400'
+                    : syncStatus === 'offline'
+                    ? 'bg-[#ef4444]'
+                    : 'bg-amber-400 animate-pulse'
+                }`}
+              />
+              {syncStatus === 'saved' ? 'Сохранено' : syncStatus === 'offline' ? 'Офлайн' : 'Сохраняю'}
+            </span>
             <button
               onClick={() => setShowCloudflareModal(true)}
               className="px-3.5 py-2 rounded-xl bg-[#111114] hover:bg-[#17171c] border border-[#222227] hover:border-zinc-600 text-xs font-bold text-white transition flex items-center gap-2 cursor-pointer"
@@ -2286,7 +2465,7 @@ export default function App() {
           </div>
         </header>
 
-        <main className="flex-1 max-w-6xl w-full mx-auto p-4 sm:p-8 space-y-6">
+        <main key={activeTab} className="anim-in flex-1 max-w-6xl w-full mx-auto p-4 sm:p-8 space-y-6">
           {/* ============================================================== */}
           {/* ВКЛАДКА: ГЛАВНАЯ (БЕЗ ПОДТЕКСТОВ В КАРТОЧКАХ)                  */}
           {/* ============================================================== */}
@@ -2560,16 +2739,11 @@ export default function App() {
               </div>
 
               {filteredHelpers.length === 0 ? (
-                <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-12 text-center space-y-3">
-                  <p className="text-sm font-bold text-white">Список пуст</p>
-                  <button
-                    onClick={() => setShowAddHelperModal(true)}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-black font-extrabold text-xs transition cursor-pointer"
-                  >
-                    <Icons.PlusBolt className="w-4 h-4" />
-                    Добавить хелпера
-                  </button>
-                </div>
+                <EmptyState
+                  title={searchQuery ? 'Ничего не найдено' : 'В составе пока никого нет'}
+                  hint={searchQuery ? 'Попробуйте изменить запрос поиска.' : 'Добавьте первого хелпера, и он появится здесь.'}
+                  action={searchQuery ? null : { label: '+ Добавить хелпера', onClick: () => setShowAddHelperModal(true) }}
+                />
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                   {filteredHelpers.map((helper) => {
@@ -2705,9 +2879,7 @@ export default function App() {
 
               <div className="space-y-3.5">
                 {activeReprimands.length === 0 ? (
-                  <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-12 text-center">
-                    <p className="text-sm font-bold text-white">Активных выговоров нет</p>
-                  </div>
+                  <EmptyState title="Активных выговоров нет" hint="Выданные выговоры и их таймеры появятся здесь." />
                 ) : (
                   activeReprimands.map((rep) => {
                     const msLeft = rep.expiresAt - nowTs;
@@ -2818,9 +2990,7 @@ export default function App() {
               </div>
 
               {data.helpers.length === 0 ? (
-                <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-12 text-center text-xs text-zinc-400">
-                  Список пуст
-                </div>
+                <EmptyState title="Некого повышать" hint="Когда в составе появятся хелперы, здесь пойдут их таймеры до повышения." />
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                   {data.helpers.map((helper) => {
@@ -2945,9 +3115,7 @@ export default function App() {
                 </h3>
 
                 {pendingApps.length === 0 ? (
-                  <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-8 text-center text-xs text-zinc-400">
-                    Новых заявок нет
-                  </div>
+                  <EmptyState compact title="Новых заявок нет" hint="Возьмите заявку из очереди, когда она появится." />
                 ) : (
                   pendingApps.map((app) => (
                     <div
@@ -3005,8 +3173,8 @@ export default function App() {
                 </h3>
                 <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px]">
                   {approvedWatchers.length === 0 ? (
-                    <div className="p-6 text-center text-xs text-zinc-500">
-                      Нет одобренных пользователей
+                    <div className="p-4">
+                      <EmptyState compact title="Одобренных пользователей нет" hint="Одобрите заявку, и человек появится в списке." />
                     </div>
                   ) : (
                     <div className="divide-y divide-[#222227]">
@@ -3067,9 +3235,7 @@ export default function App() {
                 </div>
 
                 {data.helpers.flatMap((h) => h.notes || []).length === 0 ? (
-                  <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-8 text-center text-xs text-zinc-500">
-                    Заметок нет
-                  </div>
+                  <EmptyState compact title="Заметок пока нет" hint="Заметки из досье хелперов собираются здесь." />
                 ) : (
                   <div className="space-y-3">
                     {data.helpers
@@ -3114,31 +3280,76 @@ export default function App() {
               </div>
 
               <div className="space-y-4">
-                <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-5">
-                  <h2 className="text-lg font-black text-white">Журнал действий</h2>
+                <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-5 space-y-4">
+                  <div className="flex items-center justify-between gap-3 flex-wrap">
+                    <h2 className="text-lg font-black text-white">Журнал действий</h2>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={handleDownloadLogs}
+                        className="px-3 py-2 rounded-xl bg-[#18181d] hover:bg-[#222228] border border-[#222227] text-white text-[11px] font-extrabold cursor-pointer"
+                      >
+                        Скачать .txt
+                      </button>
+                      {isSupreme && (
+                        <button
+                          onClick={handleClearLogs}
+                          className="px-3 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400 text-[11px] font-extrabold cursor-pointer"
+                        >
+                          Очистить журнал
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {[['all', 'Все'], ...Object.entries(LOG_CATS)].map(([key, label]) => (
+                      <button
+                        key={key}
+                        onClick={() => setLogFilter(key)}
+                        className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold flex items-center gap-2 cursor-pointer border ${
+                          logFilter === key
+                            ? 'bg-white text-black border-white'
+                            : 'bg-[#18181d] text-zinc-300 border-[#222227] hover:border-zinc-600'
+                        }`}
+                      >
+                        {label}
+                        <span
+                          className={`px-1.5 rounded-md text-[10px] ${
+                            logFilter === key ? 'bg-zinc-200 text-black' : 'bg-[#09090b] text-zinc-400'
+                          }`}
+                        >
+                          {logCounts[key]}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+                    Записей: {visibleLogs.length}
+                  </div>
                 </div>
 
-                <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] divide-y divide-[#222227]">
-                  {(data.logs || []).length === 0 ? (
-                    <div className="p-8 text-center text-xs text-zinc-500">Журнал пуст</div>
-                  ) : (
-                    (data.logs || []).map((log) => (
-                      <div
-                        key={log.id}
-                        className="p-4 flex items-center justify-between gap-2 text-xs"
-                      >
-                        <div>
-                          <span className="font-bold text-white">{log.actor}</span>{' '}
-                          <span className="text-zinc-400">{log.action}:</span>{' '}
-                          <span className="font-bold text-[#ef4444]">{log.target}</span>
-                        </div>
-                        <span className="text-[11px] text-zinc-500 shrink-0">
-                          {formatDateTime(log.timestamp)}
+                {visibleLogs.length === 0 ? (
+                  <EmptyState
+                    compact
+                    title="Журнал пуст"
+                    hint={logFilter === 'all' ? 'Действия сотрудников будут записываться сюда.' : 'В этой категории записей пока нет.'}
+                  />
+                ) : (
+                  <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] divide-y divide-[#222227] max-h-[640px] overflow-y-auto">
+                    {visibleLogs.slice(0, 300).map((log) => (
+                      <div key={log.id} className="log-row p-4 flex items-center gap-3 text-xs">
+                        <span className="text-[11px] text-zinc-500 shrink-0 w-24 sm:w-28">{logTime(log.timestamp)}</span>
+                        <span className="shrink-0 px-2 py-1 rounded-lg bg-white text-black text-[10px] font-black uppercase">
+                          {LOG_CATS[logCategory(log)]}
                         </span>
+                        <div className="min-w-0">
+                          <span className="font-black text-white">{log.actor}</span>{' '}
+                          <span className="text-zinc-400">{log.action}:</span>{' '}
+                          <span className="font-black text-zinc-200">{log.target}</span>
+                        </div>
                       </div>
-                    ))
-                  )}
-                </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -3150,7 +3361,7 @@ export default function App() {
       {/* ==================================================================== */}
       {selectedHelper && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#111114] border border-[#222227] rounded-[22px] max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl">
+          <div className="bg-[#111114] border border-[#222227] anim-pop rounded-[22px] max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl">
             <div className="flex items-start justify-between gap-4 border-b border-[#222227] pb-4">
               <div>
                 <div className="flex flex-wrap items-center gap-2.5">
@@ -3272,9 +3483,7 @@ export default function App() {
                 Заметки ({selectedHelper.notes?.length || 0})
               </div>
               {(selectedHelper.notes || []).length === 0 ? (
-                <div className="p-6 text-center text-xs text-zinc-500 bg-[#09090b] rounded-2xl border border-[#222227]">
-                  Заметок нет
-                </div>
+                <EmptyState compact title="Заметок нет" hint="Добавьте первую заметку к досье." />
               ) : (
                 (selectedHelper.notes || []).map((note) => {
                   const tagMeta = NOTE_TAGS[note.tag] || NOTE_TAGS.info;
@@ -3330,7 +3539,7 @@ export default function App() {
       {/* ==================================================================== */}
       {showAddHelperModal && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#111114] border border-[#222227] rounded-[22px] max-w-md w-full p-6 space-y-5 shadow-2xl">
+          <div className="bg-[#111114] border border-[#222227] rounded-[22px] max-w-md w-full p-6 space-y-5 shadow-2xl anim-pop">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-black text-white">Добавить хелпера</h3>
               <button
@@ -3417,7 +3626,7 @@ export default function App() {
       {/* ==================================================================== */}
       {showAddRepModal && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#111114] border border-[#222227] rounded-[22px] max-w-md w-full p-6 space-y-5 shadow-2xl">
+          <div className="bg-[#111114] border border-[#222227] rounded-[22px] max-w-md w-full p-6 space-y-5 shadow-2xl anim-pop">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-black text-white">Выдать выговор</h3>
               <button
@@ -3520,7 +3729,7 @@ export default function App() {
       {/* ==================================================================== */}
       {showCloudflareModal && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#111114] border border-[#222227] rounded-[22px] max-w-lg w-full p-6 space-y-5 shadow-2xl">
+          <div className="anim-pop bg-[#111114] border border-[#222227] rounded-[22px] max-w-lg w-full p-6 space-y-5 shadow-2xl">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <Icons.CloudDeploy className="w-5 h-5 text-[#ef4444]" />
@@ -3557,37 +3766,18 @@ export default function App() {
               />
             </div>
 
-            <div className="space-y-2.5 bg-[#09090b] border border-[#222227] rounded-2xl p-4">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                Команды сборки и запуска:
+            <div className="bg-[#09090b] border border-[#222227] rounded-2xl p-4 space-y-1.5">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">Хранение данных</div>
+              <div className="text-xs text-zinc-300 leading-relaxed">
+                {syncStatus === 'offline'
+                  ? 'Сервер недоступен: данные пока только в этом браузере. Сделайте экспорт.'
+                  : 'База хранится на сервере и общая для всех. Обновления сайта её не стирают.'}
               </div>
-
-              {[
-                { label: '1. Сборка:', cmd: 'npm run build' },
-                { label: '2. Запуск:', cmd: 'npm start' }
-              ].map((item) => (
-                <div key={item.cmd} className="space-y-1">
-                  <div className="text-[11px] text-zinc-400">{item.label}</div>
-                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#111114] border border-[#222227] font-mono text-xs text-zinc-200">
-                    <span className="truncate">{item.cmd}</span>
-                    <button
-                      onClick={() => copyCommand(item.cmd)}
-                      className="text-zinc-400 hover:text-white shrink-0 cursor-pointer"
-                    >
-                      {copiedCmd === item.cmd ? (
-                        <Icons.CheckMark className="w-3.5 h-3.5 text-emerald-400" />
-                      ) : (
-                        <Icons.CopyClip className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-              ))}
             </div>
 
             {isSupreme && (
               <div className="flex items-center justify-between pt-2 border-t border-[#222227]">
-                <span className="text-[11px] text-zinc-500">Очистить локальную базу:</span>
+                <span className="text-[11px] text-zinc-500">Очистить всю базу:</span>
                 <button
                   onClick={() => {
                     setData(createInitialState());
@@ -3604,7 +3794,7 @@ export default function App() {
       )}
 
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 bg-[#111114] border border-[#222227] text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2.5 text-xs">
+        <div className="anim-toast fixed bottom-5 right-5 z-50 bg-[#111114] border border-[#222227] text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2.5 text-xs">
           <span
             className={`w-2 h-2 rounded-full ${
               toast.variant === 'error' ? 'bg-[#ef4444]' : 'bg-emerald-400'

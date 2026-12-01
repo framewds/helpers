@@ -2,31 +2,51 @@
 
 @layer base {
   body {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: 'Unbounded', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-weight: 700;
+    letter-spacing: -0.01em;
     background-color: #09090b;
     color: #ffffff;
     overflow-x: hidden;
   }
-
-  .font-mono {
-    font-family: 'JetBrains Mono', monospace;
-  }
+  .font-mono { font-family: 'JetBrains Mono', monospace; }
 }
 
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
+/* жирный шрифт везде: лёгкие веса поднимаем до 700 */
+.font-normal, .font-medium, .font-semibold { font-weight: 700; }
+button, input, textarea, select { font-family: inherit; font-weight: 700; }
+input::placeholder, textarea::placeholder { font-weight: 600; }
 
-::-webkit-scrollbar-track {
-  background: #09090b;
-}
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: #09090b; }
+::-webkit-scrollbar-thumb { background: #222227; border-radius: 9999px; }
+::-webkit-scrollbar-thumb:hover { background: #3f3f46; }
 
-::-webkit-scrollbar-thumb {
-  background: #222227;
-  border-radius: 9999px;
-}
+/* ---------- анимации ---------- */
+@keyframes hh-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes hh-pop { from { opacity: 0; transform: scale(.94) translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes hh-toast { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+@keyframes hh-float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@keyframes hh-shine { from { background-position: -200% 0; } to { background-position: 200% 0; } }
 
-::-webkit-scrollbar-thumb:hover {
-  background: #3f3f46;
+.anim-in { animation: hh-in .35s cubic-bezier(.2,.8,.2,1) both; }
+.anim-pop { animation: hh-pop .25s cubic-bezier(.2,.8,.2,1) both; }
+.anim-toast { animation: hh-toast .3s cubic-bezier(.2,.8,.2,1) both; }
+.anim-float { animation: hh-float 4s ease-in-out infinite; }
+
+/* карточки: лёгкий подъём и подсветка рамки */
+main [class*="rounded-[18px]"] { transition: transform .2s ease, border-color .2s ease, box-shadow .2s ease; }
+main [class*="rounded-[18px]"]:hover { border-color: #3f3f46; }
+main .grid > [class*="rounded-[18px]"]:hover { transform: translateY(-2px); box-shadow: 0 12px 30px rgba(0,0,0,.45); }
+button { transition: transform .15s ease, background-color .15s ease, border-color .15s ease, opacity .15s ease; }
+button:active { transform: scale(.97); }
+
+.empty-dots {
+  background-image: radial-gradient(#26262c 1px, transparent 1px);
+  background-size: 14px 14px;
+}
+.log-row { animation: hh-in .25s ease both; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
 }
