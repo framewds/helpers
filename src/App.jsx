@@ -81,6 +81,18 @@ const Icons = {
       <path d="M8.8 12.2L11.1 14.5L15.4 9.7" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   ),
+  Undo: ({ className = 'w-4 h-4' }) => (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8">
+      <path d="M9 7L4.5 11.5L9 16" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M4.5 11.5H14.5C17.5 11.5 19.5 13.5 19.5 16.5V17.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
+  LoginKey: ({ className = 'w-4 h-4' }) => (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8">
+      <circle cx="8" cy="12" r="3.5" />
+      <path d="M11.5 12H20.5M17 12V15.5M20.5 12V14" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
   Download: ({ className = 'w-4 h-4' }) => (
     <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8">
       <path d="M12 3.5V15M7.5 11L12 15.5L16.5 11M4.5 19.5H19.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -715,6 +727,18 @@ function parseNickList(text, existingHelpers) {
   return { nicks: out, skipped };
 }
 
+// ---------- Заголовок страницы с иконкой ----------
+const PageTitle = ({ icon: Ic, children, small = false }) => (
+  <div className="flex items-center gap-3.5 min-w-0">
+    <span
+      className={`${small ? 'w-10 h-10 rounded-xl' : 'w-12 h-12 rounded-2xl'} bg-white/[0.07] border border-white/12 flex items-center justify-center text-white shrink-0`}
+    >
+      <Ic className={small ? 'w-5 h-5' : 'w-6 h-6'} />
+    </span>
+    <h2 className={`${small ? 'text-lg' : 'text-2xl'} font-black text-white truncate`}>{children}</h2>
+  </div>
+);
+
 // ---------- Пустое состояние (иллюстрация + текст + кнопка) ----------
 const EmptyState = ({ title, hint, action, compact = false }) => (
   <div
@@ -759,6 +783,7 @@ function logCategory(l) {
   if (/доступ|роль|заявк|одобр|отклон/.test(a)) return 'access';
   return 'roster';
 }
+const UNDO_KEEP = 15;
 const pad2 = (n) => String(n).padStart(2, '0');
 function logTime(ts) {
   const d = new Date(ts);
@@ -1137,6 +1162,15 @@ export default function App() {
     }
   };
 
+  const loadLoginLog = async () => {
+    try {
+      const j = await api('/api/logins');
+      setLoginLog(j.logins || []);
+    } catch {
+      setLoginLog([]);
+    }
+  };
+
   const loadMe = async () => {
     try {
       const j = await api('/api/auth/me');
@@ -1283,6 +1317,7 @@ export default function App() {
 
   const [showAddHelperModal, setShowAddHelperModal] = useState(false);
   const [bulkMode, setBulkMode] = useState(false);
+  const [loginLog, setLoginLog] = useState(null);
   const [bulkText, setBulkText] = useState('');
   const [newHelper, setNewHelper] = useState({
     nickname: '',
@@ -1319,7 +1354,12 @@ export default function App() {
       target,
       timestamp: Date.now()
     };
-    return [item, ...(prev.logs || [])].slice(0, 2000);
+    // снимок «до» нужен для отката; хранится только у последних записей, чтобы база не пухла
+    if (logCategory({ action }) !== 'access') {
+      item.before = { helpers: prev.helpers, reprimands: prev.reprimands };
+    }
+    const older = (prev.logs || []).map((l, i) => (i >= UNDO_KEEP - 1 && l.before ? { ...l, before: undefined } : l));
+    return [item, ...older].slice(0, 2000);
   };
 
   const activeReprimands = useMemo(
@@ -1617,7 +1657,7 @@ export default function App() {
       helpers: prev.helpers.map((h) =>
         h.id === helper.id ? { ...h, rank: nextRank, lastPromotedAt: Date.now() } : h
       ),
-      logs: appendLog(prev, `Повысил до «${nextRank}» `, helper.nickname)
+      logs: appendLog(prev, `Повысил до «${nextRank}»`, helper.nickname)
     }));
     showToast(`${helper.nickname} повышен до «${nextRank}»!`);
   };
@@ -1810,7 +1850,7 @@ export default function App() {
   const requestDeleteHelper = (helper) =>
     ask({
       title: `Удалить ${helper.nickname}?`,
-      text: 'Хелпер исчезнет из состава вместе с досье и заметками. Это действие нельзя отменить.',
+      text: 'Хелпер исчезнет из состава вместе с досье и заметками. Вернуть можно через «Откатить» в журнале (вкладка «Логи»).',
       confirmLabel: 'Удалить',
       onConfirm: () => handleDeleteHelper(helper)
     });
@@ -1914,6 +1954,35 @@ export default function App() {
     () => (data.logs || []).filter((l) => logFilter === 'all' || logCategory(l) === logFilter),
     [data.logs, logFilter]
   );
+
+  useEffect(() => {
+    if (activeTab === 'notes_logs' && session && (session.roleKey === 'head' || session.roleKey === 'supreme')) {
+      loadLoginLog();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, session?.id]);
+
+  // откатить можно только самое последнее действие со снимком (иначе потеряются более поздние)
+  const undoableId = useMemo(() => (data.logs || []).find((l) => l.before && !l.undone)?.id || null, [data.logs]);
+
+  const handleUndo = (log) => {
+    if (!log?.before) return;
+    setData((prev) => {
+      const logs = appendLog(prev, `Откатил действие «${log.action}»`, log.target).map((l) =>
+        l.id === log.id ? { ...l, before: undefined, undone: true } : l
+      );
+      return { ...prev, helpers: log.before.helpers, reprimands: log.before.reprimands, logs };
+    });
+    showToast('Действие отменено');
+  };
+  const requestUndo = (log) =>
+    ask({
+      title: 'Откатить действие?',
+      text: `«${log.action}: ${log.target}» будет отменено, состав и выговоры вернутся к состоянию до него. Откат сам попадёт в журнал, его можно отменить так же.`,
+      confirmLabel: 'Откатить',
+      danger: false,
+      onConfirm: () => handleUndo(log)
+    });
 
   const handleDownloadLogs = () => {
     const text = visibleLogs
@@ -2348,6 +2417,7 @@ export default function App() {
                       isActive ? 'bg-white text-black' : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
                     }`}
                   >
+                    <item.icon className="w-4 h-4" />
                     {short}
                     {item.badge && (
                       <span className={`px-1.5 rounded-full text-[10px] font-black ${isActive ? 'bg-black text-white' : item.alert ? 'bg-[#ef4444] text-white' : 'bg-emerald-500 text-black'}`}>
@@ -2796,7 +2866,7 @@ export default function App() {
           {activeTab === 'roster' && (
             <div className="space-y-6">
               <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <h2 className="text-2xl font-black text-white">Состав хелперов</h2>
+                <PageTitle icon={Icons.TeamRoster}>Состав хелперов</PageTitle>
 
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="relative">
@@ -2854,12 +2924,14 @@ export default function App() {
                                 <h3 className="text-base font-extrabold text-white group-hover:text-[#ef4444] transition">
                                   {helper.nickname}
                                 </h3>
+                              </div>
+                              <div className="mt-1.5">
                                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-[#18181d] border border-[#222227] text-[11px] font-bold text-zinc-300">
                                   <RankIcon className="w-3.5 h-3.5 text-[#ef4444]" />
                                   {helper.rank}
                                 </span>
                               </div>
-                              <div className="flex items-center gap-1.5 text-xs text-zinc-400 mt-1.5">
+                              <div className="flex items-center gap-1.5 text-xs text-zinc-400 mt-2">
                                 <Icons.CalendarEvent className="w-3.5 h-3.5 text-zinc-500" />
                                 <span>
                                   Постановлен: {formatDateShort(helper.hiredAt)} ({daysOnPost} дн.)
@@ -2953,7 +3025,7 @@ export default function App() {
           {activeTab === 'reprimands' && (
             <div className="space-y-6">
               <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <h2 className="text-2xl font-black text-white">Сроки выговоров</h2>
+                <PageTitle icon={Icons.ReprimandShield}>Сроки выговоров</PageTitle>
                 <button
                   onClick={() => setShowAddRepModal(true)}
                   className="px-5 py-3 rounded-xl bg-white hover:bg-zinc-200 text-black font-extrabold text-xs flex items-center gap-2 transition cursor-pointer shrink-0"
@@ -3084,7 +3156,7 @@ export default function App() {
           {activeTab === 'promotions' && (
             <div className="space-y-6">
               <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <h2 className="text-2xl font-black text-white">Повышения</h2>
+                <PageTitle icon={Icons.PromoUp}>Повышения</PageTitle>
                 <button
                   onClick={() => setShowAddHelperModal(true)}
                   className="px-5 py-3 rounded-xl bg-white hover:bg-zinc-200 text-black font-extrabold text-xs flex items-center gap-2 transition cursor-pointer shrink-0"
@@ -3123,12 +3195,14 @@ export default function App() {
                                 <h3 className="text-base font-extrabold text-white">
                                   {helper.nickname}
                                 </h3>
+                              </div>
+                              <div className="mt-1.5">
                                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-[#18181d] border border-[#222227] text-[11px] font-bold text-zinc-300">
                                   <RankIcon className="w-3.5 h-3.5 text-[#ef4444]" />
                                   {helper.rank}
                                 </span>
                               </div>
-                              <div className="flex items-center gap-1.5 text-xs text-zinc-400 mt-1.5">
+                              <div className="flex items-center gap-1.5 text-xs text-zinc-400 mt-2">
                                 <Icons.CalendarEvent className="w-3.5 h-3.5 text-zinc-500" />
                                 <span>Постановлен: {formatDateShort(helper.hiredAt)}</span>
                               </div>
@@ -3137,7 +3211,7 @@ export default function App() {
                             <div className="flex items-center gap-1.5">
                               {isMax ? (
                                 <span className="px-2.5 py-1 rounded-lg bg-white/[0.07] border border-white/15 text-zinc-200 text-[10px] font-black uppercase">
-                                  Высший ранг
+                                  Максимально допустимая должность
                                 </span>
                               ) : isReady ? (
                                 <span className="px-2.5 py-1 rounded-lg bg-emerald-500 text-black text-[10px] font-black uppercase">
@@ -3327,7 +3401,7 @@ export default function App() {
           {activeTab === 'access' && (
             <div className="space-y-6">
               <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-6">
-                <h2 className="text-2xl font-black text-white">Заявки на доступ и роли</h2>
+                <PageTitle icon={Icons.AccessGate}>Заявки на доступ и роли</PageTitle>
               </div>
 
               <div className="space-y-3">
@@ -3460,7 +3534,7 @@ export default function App() {
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div className="space-y-4">
                 <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-5">
-                  <h2 className="text-lg font-black text-white">Заметки о составе</h2>
+                  <PageTitle small icon={Icons.FileDossier}>Заметки о составе</PageTitle>
                 </div>
 
                 {data.helpers.flatMap((h) => h.notes || []).length === 0 ? (
@@ -3511,7 +3585,7 @@ export default function App() {
               <div className="space-y-4">
                 <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-5 space-y-4">
                   <div className="flex items-center justify-between gap-3 flex-wrap">
-                    <h2 className="text-lg font-black text-white">Журнал действий</h2>
+                    <PageTitle small icon={Icons.NotesFeed}>Журнал действий</PageTitle>
                     <div className="flex items-center gap-2">
                       <button
                         onClick={handleDownloadLogs}
@@ -3542,6 +3616,10 @@ export default function App() {
                             : 'bg-[#18181d] text-zinc-300 border-[#222227] hover:border-zinc-600'
                         }`}
                       >
+                        {(() => {
+                          const CI = { all: Icons.HomeGrid, roster: Icons.TeamRoster, reprimand: Icons.ReprimandShield, note: Icons.FileDossier, access: Icons.AccessGate }[key];
+                          return CI ? <CI className="w-3.5 h-3.5" /> : null;
+                        })()}
                         {label}
                         <span
                           className={`px-1.5 rounded-md text-[10px] ${
@@ -3572,16 +3650,56 @@ export default function App() {
                         <span className="shrink-0 px-2 py-1 rounded-lg bg-white text-black text-[10px] font-black uppercase">
                           {LOG_CATS[logCategory(log)]}
                         </span>
-                        <div className="min-w-0">
+                        <div className={`min-w-0 ${log.undone ? 'opacity-50 line-through' : ''}`}>
                           <span className="font-black text-white">{log.actor}</span>{' '}
                           <span className="text-zinc-400">{log.action}:</span>{' '}
                           <span className="font-black text-zinc-200">{log.target}</span>
                         </div>
+                        {log.undone && (
+                          <span className="ml-auto shrink-0 text-[10px] font-bold uppercase text-zinc-500">отменено</span>
+                        )}
+                        {isHeadOrAbove && log.id === undoableId && (
+                          <button
+                            onClick={() => requestUndo(log)}
+                            className="ml-auto shrink-0 px-3 py-1.5 rounded-xl inline-flex items-center gap-1.5 bg-white/[0.07] hover:bg-white hover:text-black border border-white/15 text-white text-[11px] font-extrabold transition cursor-pointer"
+                          >
+                            <Icons.Undo className="w-3.5 h-3.5" />
+                            Откатить
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>
                 )}
               </div>
+              {isHeadOrAbove && (
+                <div className="lg:col-span-2 space-y-4">
+                  <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] p-5 flex items-center justify-between gap-3 flex-wrap">
+                    <PageTitle small icon={Icons.LoginKey}>Журнал входов</PageTitle>
+                    <button
+                      onClick={loadLoginLog}
+                      className="px-3 py-2 rounded-xl inline-flex items-center gap-1.5 bg-[#18181d] hover:bg-[#222228] border border-[#222227] text-white text-[11px] font-extrabold cursor-pointer"
+                    >
+                      <Icons.Spinner className="w-3.5 h-3.5" />
+                      Обновить
+                    </button>
+                  </div>
+                  {!loginLog || loginLog.length === 0 ? (
+                    <EmptyState compact title="Входов пока нет" hint="Здесь будет видно, кто и когда заходил на сайт и с какого устройства." />
+                  ) : (
+                    <div className="bg-[#111114]/90 border border-[#222227] rounded-[18px] divide-y divide-[#222227] max-h-[420px] overflow-y-auto">
+                      {loginLog.slice(0, 100).map((e) => (
+                        <div key={e.id} className="p-4 flex items-center gap-3 text-xs">
+                          <span className="text-[11px] text-zinc-500 shrink-0 w-24 sm:w-28">{logTime(e.at)}</span>
+                          <span className="font-black text-white shrink-0">{e.nickname}</span>
+                          <span className="text-zinc-400 truncate">{e.device}</span>
+                          {e.ip && <span className="ml-auto shrink-0 font-mono text-[11px] text-zinc-500">{e.ip}</span>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </main>
@@ -3633,7 +3751,7 @@ export default function App() {
                   Повысить ранг
                 </div>
                 <div className="text-xs font-bold text-white mt-1 inline-flex items-center gap-1.5">
-                  {nextRankOf(selectedHelper.rank) ? `До ${nextRankOf(selectedHelper.rank)}` : 'Высший ранг'}
+                  {nextRankOf(selectedHelper.rank) ? `До ${nextRankOf(selectedHelper.rank)}` : 'Максимальная должность'}
                   <Icons.ArrowRight className="w-3.5 h-3.5" />
                 </div>
               </button>

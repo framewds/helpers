@@ -58,9 +58,9 @@ function persist() {
 // ---------------------------------------------------------------------------
 // Пользователи сайта (администрация) и сессии
 // ---------------------------------------------------------------------------
-let db = { users: [], sessions: {} };
+let db = { users: [], sessions: {}, loginLog: [] };
 try {
-  db = { users: [], sessions: {}, ...JSON.parse(fs.readFileSync(USERS_FILE, 'utf8')) };
+  db = { users: [], sessions: {}, loginLog: [], ...JSON.parse(fs.readFileSync(USERS_FILE, 'utf8')) };
 } catch {
   /* первый запуск */
 }
@@ -138,10 +138,26 @@ function createUser(tgUser, nickname) {
   return user;
 }
 
-function openSession(user) {
+function deviceOf(ua = '') {
+  const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\/|Opera/.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Браузер';
+  const os = /Windows/.test(ua) ? 'Windows' : /Android/.test(ua) ? 'Android' : /iPhone|iPad|iOS/.test(ua) ? 'iOS' : /Mac OS/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : 'неизвестно';
+  return `${browser} · ${os}`;
+}
+
+function openSession(user, req) {
   const token = crypto.randomBytes(32).toString('hex');
   db.sessions[token] = { userId: user.id, createdAt: Date.now() };
   user.lastLoginAt = Date.now();
+  db.loginLog = db.loginLog || [];
+  db.loginLog.unshift({
+    id: uid(),
+    userId: user.id,
+    nickname: user.nickname,
+    at: Date.now(),
+    ip: req?.ip || '',
+    device: deviceOf(String(req?.get?.('user-agent') || ''))
+  });
+  db.loginLog = db.loginLog.slice(0, 300);
   saveDb();
   return token;
 }
@@ -360,7 +376,7 @@ app.get('/api/auth/check', (req, res) => {
     return res.json({ status: 'rejected', user: publicUser(user) });
   }
   logins.delete(token);
-  res.json({ status: 'ok', session: openSession(user), user: publicUser(user) });
+  res.json({ status: 'ok', session: openSession(user, req), user: publicUser(user) });
 });
 
 app.post('/api/auth/nick', limit(30, 10 * 60 * 1000), (req, res) => {
@@ -460,6 +476,21 @@ app.delete('/api/users/:id', auth('head'), (req, res) => {
   for (const [tok, s] of Object.entries(db.sessions)) if (s.userId === t.id) delete db.sessions[tok];
   saveDb();
   res.json({ ok: true });
+});
+
+// журнал входов: видят главные и выше, IP — только владелец
+app.get('/api/logins', auth('head'), (req, res) => {
+  const owner = req.user.roleKey === 'supreme';
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    logins: (db.loginLog || []).slice(0, 150).map((e) => ({
+      id: e.id,
+      nickname: e.nickname,
+      at: e.at,
+      device: e.device,
+      ...(owner ? { ip: e.ip } : {})
+    }))
+  });
 });
 
 // ----- данные сайта -----
